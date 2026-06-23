@@ -1,0 +1,27 @@
+# Normalize all text files to LF in the repo; checkout as LF on all platforms.
+* text=auto eol=lf
+
+# Binary assets: never normalize.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.icns binary
+*.webp binary
+*.svg text eol=lf
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.mp3 binary
+*.wav binary
+*.mp4 binary
+*.webm binary
+*.zip binary
+*.wasm binary
+*.node binary
+
+# Lockfiles: treat as text but do not normalize line endings.
+*.lock -text
+bun.lock -text
