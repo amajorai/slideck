@@ -5,7 +5,7 @@ let db: Database | null = null;
 let dbInitPromise: Promise<Database> | null = null;
 
 // Bump this whenever you add a new migration below.
-const TARGET_SCHEMA_VERSION = 9;
+const TARGET_SCHEMA_VERSION = 10;
 
 type MigrationFn = (database: Database) => Promise<void>;
 
@@ -174,6 +174,18 @@ const migrations: Record<number, MigrationFn> = {
     await database.execute(
       "CREATE INDEX IF NOT EXISTS idx_yt_thumbnail_history_videoId ON yt_thumbnail_history(videoId, uploadedAt)"
     );
+  },
+  10: async (database) => {
+    await database.execute(`
+      CREATE TABLE IF NOT EXISTS decks (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        createdAt INTEGER NOT NULL,
+        updatedAt INTEGER NOT NULL,
+        theme TEXT,
+        slideCount INTEGER NOT NULL DEFAULT 0
+      )
+    `);
   },
 };
 

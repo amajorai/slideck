@@ -1,0 +1,210 @@
+import { appDataDir, join } from "@tauri-apps/api/path";
+import {
+  exists,
+  readDir,
+  readFile,
+  remove,
+  writeFile,
+} from "@tauri-apps/plugin-fs";
+import { getDb } from "@/lib/db";
+import {
+  DECK_SCHEMA_VERSION,
+  type Deck,
+  type DeckManifest,
+  type DeckRecord,
+  type Slide,
+} from "@/lib/deck/types";
+import { ensureDir } from "@/lib/fs-utils";
+import { logger } from "@/lib/logger";
+import { migrate } from "@/lib/schema-migration";
+
+const DECKS_DIR = "decks";
+const DEFAULT_THEME = "default";
+
+/**
+ * Manifest migrations keyed by source version. Empty at v1 (no prior shape to
+ * upgrade); migrate() still runs to stamp a missing schemaVersion to current.
+ */
+const manifestMigrations = {} as const;
+
+async function getDecksBaseDir(): Promise<string> {
+  const appData = await appDataDir();
+  return join(appData, DECKS_DIR);
+}
+
+async function getDeckDir(id: string): Promise<string> {
+  const base = await getDecksBaseDir();
+  return join(base, id);
+}
+
+async function getSlidesDir(id: string): Promise<string> {
+  const deckDir = await getDeckDir(id);
+  return join(deckDir, "slides");
+}
+
+async function getAssetsDir(id: string): Promise<string> {
+  const deckDir = await getDeckDir(id);
+  return join(deckDir, "assets");
+}
+
+async function manifestPath(id: string): Promise<string> {
+  const deckDir = await getDeckDir(id);
+  return join(deckDir, "deck.json");
+}
+
+async function writeManifest(
+  id: string,
+  manifest: DeckManifest
+): Promise<void> {
+  const path = await manifestPath(id);
+  const stamped: DeckManifest = {
+    ...manifest,
+    schemaVersion: DECK_SCHEMA_VERSION,
+  };
+  await writeFile(path, new TextEncoder().encode(JSON.stringify(stamped)));
+}
+
+async function readManifest(id: string): Promise<DeckManifest | null> {
+  const path = await manifestPath(id);
+  if (!(await exists(path))) {
+    return null;
+  }
+  const bytes = await readFile(path);
+  const raw = JSON.parse(new TextDecoder().decode(bytes));
+  return migrate<DeckManifest>(raw, manifestMigrations, DECK_SCHEMA_VERSION);
+}
+
+async function slidePath(deckId: string, slideId: string): Promise<string> {
+  const slidesDir = await getSlidesDir(deckId);
+  return join(slidesDir, `${slideId}.tsx`);
+}
+
+/**
+ * Create a new empty deck: SQLite record + decks/{id}/ folder with deck.json,
+ * an empty slides/ dir, and an empty assets/ dir.
+ */
+export async function createDeck(
+  id: string,
+  title: string,
+  theme: string = DEFAULT_THEME
+): Promise<void> {
+  const db = await getDb();
+  const now = Date.now();
+  await db.execute(
+    "INSERT INTO decks (id, name, createdAt, updatedAt, theme, slideCount) VALUES (?, ?, ?, ?, ?, ?)",
+    [id, title, now, now, theme, 0]
+  );
+
+  const deckDir = await getDeckDir(id);
+  await ensureDir(deckDir);
+  await ensureDir(await getSlidesDir(id));
+  await ensureDir(await getAssetsDir(id));
+
+  const manifest: DeckManifest = {
+    schemaVersion: DECK_SCHEMA_VERSION,
+    title,
+    theme,
+    slides: [],
+  };
+  await writeManifest(id, manifest);
+}
+
+/** List all decks from SQLite, most recently updated first. */
+export async function listDecks(): Promise<DeckRecord[]> {
+  const db = await getDb();
+  return db.select<DeckRecord[]>("SELECT * FROM decks ORDER BY updatedAt DESC");
+}
+
+/**
+ * Load a full deck (manifest + every slide's tsx source) from disk. Returns
+ * null if the deck folder/manifest does not exist.
+ */
+export async function loadDeck(id: string): Promise<Deck | null> {
+  try {
+    const manifest = await readManifest(id);
+    if (!manifest) {
+      return null;
+    }
+
+    const slides: Slide[] = [];
+    for (const entry of manifest.slides) {
+      const path = await slidePath(id, entry.id);
+      let source = "";
+      if (await exists(path)) {
+        const bytes = await readFile(path);
+        source = new TextDecoder().decode(bytes);
+      }
+      slides.push({ id: entry.id, title: entry.title, source });
+    }
+
+    return {
+      id,
+      title: manifest.title,
+      theme: manifest.theme,
+      slides,
+    };
+  } catch (error) {
+    logger.error({ err: error, deckId: id }, "[DeckStorage] Failed to load");
+    return null;
+  }
+}
+
+/**
+ * Persist a full deck: write deck.json (current schemaVersion), write each
+ * slide's tsx source, remove orphaned slide files, and sync the SQLite record.
+ */
+export async function saveDeck(deck: Deck): Promise<void> {
+  const deckDir = await getDeckDir(deck.id);
+  await ensureDir(deckDir);
+  const slidesDir = await getSlidesDir(deck.id);
+  await ensureDir(slidesDir);
+  await ensureDir(await getAssetsDir(deck.id));
+
+  const manifest: DeckManifest = {
+    schemaVersion: DECK_SCHEMA_VERSION,
+    title: deck.title,
+    theme: deck.theme,
+    slides: deck.slides.map((s) => ({ id: s.id, title: s.title })),
+  };
+  await writeManifest(deck.id, manifest);
+
+  const keepIds = new Set(deck.slides.map((s) => s.id));
+  for (const slide of deck.slides) {
+    const path = await slidePath(deck.id, slide.id);
+    await writeFile(path, new TextEncoder().encode(slide.source));
+  }
+
+  // Remove tsx files for slides that are no longer part of the deck.
+  if (await exists(slidesDir)) {
+    const entries = await readDir(slidesDir);
+    for (const entry of entries) {
+      if (!(entry.isFile && entry.name.endsWith(".tsx"))) {
+        continue;
+      }
+      const slideId = entry.name.slice(0, -".tsx".length);
+      if (!keepIds.has(slideId)) {
+        await remove(await join(slidesDir, entry.name));
+      }
+    }
+  }
+
+  const db = await getDb();
+  await db.execute(
+    "UPDATE decks SET name = ?, updatedAt = ?, theme = ?, slideCount = ? WHERE id = ?",
+    [deck.title, Date.now(), deck.theme, deck.slides.length, deck.id]
+  );
+}
+
+/** Delete a deck's SQLite record and its decks/{id}/ folder. */
+export async function deleteDeck(id: string): Promise<void> {
+  try {
+    const db = await getDb();
+    await db.execute("DELETE FROM decks WHERE id = ?", [id]);
+    const deckDir = await getDeckDir(id);
+    if (await exists(deckDir)) {
+      await remove(deckDir, { recursive: true });
+    }
+  } catch (error) {
+    logger.error({ err: error, deckId: id }, "[DeckStorage] Failed to delete");
+  }
+}
