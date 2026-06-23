@@ -1853,6 +1853,7 @@ function StorageSettings({
             recovery: "Backing up recovery files…",
             "ai-projects": "Backing up AI projects…",
             decks: "Backing up decks…",
+            templates: "Backing up templates…",
           };
           for (const dir of APP_DATA_DIRS) {
             const dirPath = await join(appData, dir);

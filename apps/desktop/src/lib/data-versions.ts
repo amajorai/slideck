@@ -14,6 +14,10 @@ export const DATA_SCHEMA_VERSIONS = {
   // Named revision save points for code decks at
   // revisions/decks/{deckId}/{revId}.json.
   deckRevisions: 1,
+  // Local deck templates at templates/{id}/template.json. The per-template
+  // cover.webp is a REGENERABLE binary preview (like the slide thumbnails
+  // below), so it carries no schemaVersion of its own.
+  templates: 1,
   // Note: per-slide preview thumbnails live at
   // decks/{id}/thumbnails/{slideId}.webp. They are a REGENERABLE binary cache
   // derived from the already-versioned deck.json + slide source, so they carry
@@ -36,6 +40,7 @@ export const APP_DATA_DIRS = [
   "recovery",
   "ai-projects",
   "decks",
+  "templates",
 ] as const;
 
 /**

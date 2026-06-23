@@ -10,8 +10,25 @@ import {
   AlertDialogTitle,
 } from "@repo/ui/alert-dialog";
 import { Button } from "@repo/ui/button";
-import { GripVertical, History, Loader2, Plus, Trash2 } from "lucide-react";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@repo/ui/dialog";
+import { Input } from "@repo/ui/input";
+import {
+  GripVertical,
+  History,
+  LayoutTemplate,
+  Loader2,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { sileo } from "sileo";
 import { SlideRuntime } from "@/components/slides/SlideRuntime";
 import { getDb } from "@/lib/db";
 import {
@@ -23,12 +40,15 @@ import {
 import {
   createDeck,
   loadDeck,
+  loadDeckCoverUrl,
   saveDeck,
   saveSlideThumbnail,
 } from "@/lib/deck/deck-storage";
 import { listDeckThemes } from "@/lib/deck/deck-theme";
 import { pngDataUrlToWebpBytes } from "@/lib/deck/slide-thumbnail";
+import { saveDeckAsTemplate } from "@/lib/deck/template-storage";
 import type { Deck, Slide } from "@/lib/deck/types";
+import { dataUrlToBytes } from "@/lib/fs-utils";
 import { logger } from "@/lib/logger";
 import {
   type DeckRevisionMeta,
@@ -328,6 +348,40 @@ export function DeckEditor({ deckId, name }: DeckEditorProps) {
     [createRevision]
   );
 
+  const handleSaveAsTemplate = useCallback(async (templateName: string) => {
+    const current = deckRef.current;
+    if (!current) {
+      return;
+    }
+    const trimmed = templateName.trim();
+    const name = trimmed.length > 0 ? trimmed : current.title;
+    try {
+      // Reuse the deck's cached U9 cover (first slide thumbnail) for the
+      // template preview. A missing cover is fine: the browse view falls
+      // back to a placeholder.
+      let coverBytes: Uint8Array | null = null;
+      const coverUrl = await loadDeckCoverUrl(current.id).catch(() => null);
+      if (coverUrl) {
+        try {
+          coverBytes = dataUrlToBytes(coverUrl);
+        } catch {
+          coverBytes = null;
+        }
+      }
+      await saveDeckAsTemplate(
+        { name, theme: current.theme, slides: current.slides },
+        coverBytes
+      );
+      sileo.success({ title: `Saved "${name}" as a template` });
+    } catch (error) {
+      logger.error(
+        { err: error, deckId: current.id },
+        "[DeckEditor] Failed to save template"
+      );
+      sileo.error({ title: "Failed to save template" });
+    }
+  }, []);
+
   const handleRestoreRevision = useCallback(
     async (revisionId: string) => {
       const snapshot = await restoreRevision(revisionId, deckId);
@@ -465,6 +519,8 @@ export function DeckEditor({ deckId, name }: DeckEditorProps) {
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <DeckThemeBar
+          deckTitle={deck.title}
+          onSaveAsTemplate={handleSaveAsTemplate}
           onSaveRevision={handleSaveRevision}
           onThemeChange={handleThemeChange}
           onToggleRevisions={() => setShowRevisions((v) => !v)}
@@ -696,8 +752,10 @@ function SlideList({
 
 interface DeckThemeBarProps {
   theme: string;
+  deckTitle: string;
   onThemeChange: (theme: string) => void;
   onSaveRevision: (name: string) => void;
+  onSaveAsTemplate: (name: string) => void;
   onToggleRevisions: () => void;
   revisionsOpen: boolean;
 }
@@ -707,21 +765,37 @@ interface DeckThemeBarProps {
  * `deck.theme`, which is persisted and threaded into every slide's SlideRuntime
  * preview so the chosen theme applies across the whole deck. The revision
  * controls let the user name and save a restore point and toggle the revisions
- * panel. An empty name falls back to a timestamp in the store.
+ * panel. An empty name falls back to a timestamp in the store. "Save as
+ * template" freezes the current slides + theme into the local template library
+ * (U8), defaulting the template name to the deck title.
  */
 function DeckThemeBar({
   theme,
+  deckTitle,
   onThemeChange,
   onSaveRevision,
+  onSaveAsTemplate,
   onToggleRevisions,
   revisionsOpen,
 }: DeckThemeBarProps) {
   const themes = listDeckThemes();
   const [revisionName, setRevisionName] = useState("");
+  const [templateDialogOpen, setTemplateDialogOpen] = useState(false);
+  const [templateName, setTemplateName] = useState("");
 
   const saveRevision = () => {
     onSaveRevision(revisionName);
     setRevisionName("");
+  };
+
+  const openTemplateDialog = () => {
+    setTemplateName(deckTitle);
+    setTemplateDialogOpen(true);
+  };
+
+  const confirmSaveTemplate = () => {
+    onSaveAsTemplate(templateName);
+    setTemplateDialogOpen(false);
   };
 
   return (
@@ -763,6 +837,15 @@ function DeckThemeBar({
           Save revision
         </Button>
         <Button
+          onClick={openTemplateDialog}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          <LayoutTemplate className="mr-1 size-4" />
+          Save as template
+        </Button>
+        <Button
           aria-label="Toggle revisions panel"
           aria-pressed={revisionsOpen}
           onClick={onToggleRevisions}
@@ -773,6 +856,37 @@ function DeckThemeBar({
           <History className="size-4" />
         </Button>
       </div>
+      <Dialog onOpenChange={setTemplateDialogOpen} open={templateDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Save deck as template</DialogTitle>
+          </DialogHeader>
+          <Input
+            aria-label="Template name"
+            autoFocus
+            onChange={(e) => setTemplateName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && templateName.trim()) {
+                confirmSaveTemplate();
+              }
+            }}
+            placeholder="Template name"
+            value={templateName}
+          />
+          <DialogFooter>
+            <DialogClose render={<Button variant="ghost" />}>
+              Cancel
+            </DialogClose>
+            <Button
+              disabled={!templateName.trim()}
+              onClick={confirmSaveTemplate}
+              type="button"
+            >
+              Save template
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
