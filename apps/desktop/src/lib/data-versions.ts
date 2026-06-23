@@ -9,6 +9,13 @@ export const DATA_SCHEMA_VERSIONS = {
   revisions: 1,
   aiProjects: 1,
   decks: 1,
+  // Note: per-slide preview thumbnails live at
+  // decks/{id}/thumbnails/{slideId}.webp. They are a REGENERABLE binary cache
+  // derived from the already-versioned deck.json + slide source, so they carry
+  // no schemaVersion of their own (a version stamp on an opaque binary cannot be
+  // stamped or migrated). The decks/ directory below already enrolls them in
+  // backups; a missing/stale webp falls back to a placeholder and is rebuilt
+  // when the slide is next viewed in the editor.
 } as const;
 
 export type DataSchemaKey = keyof typeof DATA_SCHEMA_VERSIONS;

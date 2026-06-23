@@ -3,7 +3,13 @@ import { Button } from "@repo/ui/button";
 import { GripVertical, Loader2, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SlideRuntime } from "@/components/slides/SlideRuntime";
-import { createDeck, loadDeck, saveDeck } from "@/lib/deck/deck-storage";
+import {
+  createDeck,
+  loadDeck,
+  saveDeck,
+  saveSlideThumbnail,
+} from "@/lib/deck/deck-storage";
+import { pngDataUrlToWebpBytes } from "@/lib/deck/slide-thumbnail";
 import type { Deck, Slide } from "@/lib/deck/types";
 import { logger } from "@/lib/logger";
 
@@ -85,6 +91,29 @@ export function DeckEditor({ deckId, name }: DeckEditorProps) {
   // edit cannot re-trigger a reload that would discard a pending in-memory edit.
   const nameRef = useRef(name);
   nameRef.current = name;
+
+  // Re-encode a captured PNG to webp and cache it. The slide id is the one the
+  // sandbox tagged the capture with, NOT the currently-selected slide, so a late
+  // capture that arrives after the user switched slides is still saved under the
+  // slide it actually came from. Best effort: capture is unverifiable at build
+  // time, so any failure is logged and the gallery falls back to a placeholder.
+  const handleThumbnail = useCallback(
+    async (pngDataUrl: string, slideId: string) => {
+      if (!slideId) {
+        return;
+      }
+      try {
+        const bytes = await pngDataUrlToWebpBytes(pngDataUrl);
+        await saveSlideThumbnail(deckId, slideId, bytes);
+      } catch (error) {
+        logger.error(
+          { err: error, deckId, slideId },
+          "[DeckEditor] Failed to cache slide thumbnail"
+        );
+      }
+    },
+    [deckId]
+  );
 
   const persist = useCallback(async (next: Deck) => {
     try {
@@ -260,8 +289,11 @@ export function DeckEditor({ deckId, name }: DeckEditorProps) {
             </div>
             <div className="min-w-0 flex-1 bg-background">
               <SlideRuntime
+                captureThumbnail
                 code={selectedSlide.source}
                 key={selectedSlide.id}
+                onThumbnail={handleThumbnail}
+                slideId={selectedSlide.id}
                 source="tsx"
               />
             </div>

@@ -14,12 +14,14 @@ import {
   type DeckRecord,
   type Slide,
 } from "@/lib/deck/types";
-import { ensureDir } from "@/lib/fs-utils";
+import { bytesToDataUrl, ensureDir } from "@/lib/fs-utils";
 import { logger } from "@/lib/logger";
 import { migrate } from "@/lib/schema-migration";
 
 const DECKS_DIR = "decks";
 const DEFAULT_THEME = "default";
+const THUMBNAILS_DIR = "thumbnails";
+const THUMBNAIL_MIME = "image/webp";
 
 /**
  * Manifest migrations keyed by source version. Empty at v1 (no prior shape to
@@ -196,6 +198,86 @@ export async function saveDeck(deck: Deck): Promise<void> {
     "UPDATE decks SET name = ?, updatedAt = ?, theme = ?, slideCount = ? WHERE id = ?",
     [deck.title, Date.now(), deck.theme, deck.slides.length, deck.id]
   );
+}
+
+async function getThumbnailsDir(id: string): Promise<string> {
+  const deckDir = await getDeckDir(id);
+  return join(deckDir, THUMBNAILS_DIR);
+}
+
+async function slideThumbnailPath(
+  deckId: string,
+  slideId: string
+): Promise<string> {
+  const dir = await getThumbnailsDir(deckId);
+  return join(dir, `${slideId}.webp`);
+}
+
+/**
+ * Persist a captured per-slide preview thumbnail to
+ * decks/{id}/thumbnails/{slideId}.webp.
+ *
+ * These webp files are a REGENERABLE binary cache derived from the already
+ * versioned deck.json + slide source; per the data-versioning contract they
+ * carry no schemaVersion of their own (a version stamp on an opaque binary is
+ * meaningless and cannot be migrated). The decks/ directory is already enrolled
+ * in APP_DATA_DIRS, so the cache rides along in backups; a missing/stale webp
+ * simply falls back to a placeholder and is rebuilt when the slide is next
+ * viewed in the editor.
+ */
+export async function saveSlideThumbnail(
+  deckId: string,
+  slideId: string,
+  bytes: Uint8Array
+): Promise<void> {
+  await ensureDir(await getThumbnailsDir(deckId));
+  await writeFile(await slideThumbnailPath(deckId, slideId), bytes);
+}
+
+/**
+ * Load a single slide's cached preview thumbnail as a data URL, or null if no
+ * thumbnail has been captured for it yet.
+ */
+export async function loadSlideThumbnailUrl(
+  deckId: string,
+  slideId: string
+): Promise<string | null> {
+  try {
+    const path = await slideThumbnailPath(deckId, slideId);
+    if (!(await exists(path))) {
+      return null;
+    }
+    const bytes = await readFile(path);
+    return bytesToDataUrl(bytes, THUMBNAIL_MIME);
+  } catch (error) {
+    logger.error(
+      { err: error, deckId, slideId },
+      "[DeckStorage] Failed to load slide thumbnail"
+    );
+    return null;
+  }
+}
+
+/**
+ * Resolve the cover thumbnail (first slide's cached webp) for a deck as a data
+ * URL, or null if the deck has no slides or no cached cover yet. Reads only
+ * deck.json (not every slide's source) so it is cheap to call per gallery card.
+ */
+export async function loadDeckCoverUrl(deckId: string): Promise<string | null> {
+  try {
+    const manifest = await readManifest(deckId);
+    const firstSlideId = manifest?.slides[0]?.id;
+    if (!firstSlideId) {
+      return null;
+    }
+    return await loadSlideThumbnailUrl(deckId, firstSlideId);
+  } catch (error) {
+    logger.error(
+      { err: error, deckId },
+      "[DeckStorage] Failed to load deck cover"
+    );
+    return null;
+  }
 }
 
 /** Delete a deck's SQLite record and its decks/{id}/ folder. */

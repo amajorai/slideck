@@ -30,11 +30,11 @@ import { ExplorePage } from "@/components/ExplorePage";
 import { ExportDialog } from "@/components/ExportDialog";
 import { TabBar } from "@/components/editor/TabBar";
 import { FolderColorPicker } from "@/components/FolderColorPicker";
-import { Gallery } from "@/components/Gallery";
 import { GeminiImagePage } from "@/components/GeminiImagePage";
 import { ChatPanel } from "@/components/GlobalChat";
 import { NewProjectDialog } from "@/components/gallery/NewProjectDialog";
 import { LicenseActivation } from "@/components/LicenseActivation";
+import { MyDecks } from "@/components/MyDecks";
 // biome-ignore lint/correctness/noUnusedImports: used in JSX below
 import { OnboardingPage } from "@/components/OnboardingPage";
 import { SettingsPage } from "@/components/SettingsPage";
@@ -113,7 +113,6 @@ export default function App() {
   const [chatOpen, setChatOpen] = useState(false);
 
   const saveProject = useGalleryStore((s) => s.saveProject);
-  const thumbnails = useGalleryStore((s) => s.thumbnails);
   const isGalleryLoaded = useGalleryStore((s) => s.isLoaded);
 
   const tabs = useTabsStore((s) => s.tabs);
@@ -381,10 +380,6 @@ export default function App() {
     "relative mx-1 flex flex-1 flex-col overflow-hidden rounded-xl border-2 border-border bg-background";
   const contentClassWithBottom = `${contentClass} mb-1`;
 
-  const editorThumbnail = editorTab
-    ? thumbnails.find((t) => t.id === editorTab.thumbnailId)
-    : null;
-
   const showGallery = page === "gallery" && !editorVisible;
   const isSettingsPage = page === "settings" && !editorVisible;
 
@@ -409,18 +404,14 @@ export default function App() {
                 data-dialog-container={showGallery ? "active" : undefined}
                 style={{ display: showGallery ? "flex" : "none" }}
               >
-                <Gallery
-                  onAddVideoClick={() => setShowExtractor(true)}
-                  onExportClick={requestExportThumbnail}
-                  onNewFolderClick={() => setNewFolderOpen(true)}
+                <MyDecks
                   onNewProjectClick={() => setNewProjectOpen(true)}
-                  onThumbnailClick={handleEditThumbnail}
-                  viewMode={viewMode}
+                  visible={showGallery}
                 />
               </div>
 
               {/* Editor — stays mounted while a project tab exists; right panel for settings / AI */}
-              {editorTab && editorThumbnail && (
+              {editorTab && (
                 <div
                   className="mx-1 mb-1 flex flex-1 overflow-hidden"
                   style={{ display: editorVisible ? "flex" : "none" }}
@@ -432,7 +423,7 @@ export default function App() {
                     <DeckEditor
                       deckId={editorTab.thumbnailId}
                       key={editorTab.id}
-                      name={editorThumbnail.name}
+                      name={editorTab.name}
                     />
                   </div>
 
