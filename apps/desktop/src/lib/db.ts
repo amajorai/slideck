@@ -5,7 +5,7 @@ let db: Database | null = null;
 let dbInitPromise: Promise<Database> | null = null;
 
 // Bump this whenever you add a new migration below.
-const TARGET_SCHEMA_VERSION = 10;
+const TARGET_SCHEMA_VERSION = 11;
 
 type MigrationFn = (database: Database) => Promise<void>;
 
@@ -186,6 +186,22 @@ const migrations: Record<number, MigrationFn> = {
         slideCount INTEGER NOT NULL DEFAULT 0
       )
     `);
+  },
+  11: async (database) => {
+    // Named revision save points for code decks. Mirrors project_revisions but
+    // for the deck data model (slides + theme + title), kept in a separate table
+    // so deck and image revision payloads never share a format.
+    await database.execute(`
+      CREATE TABLE IF NOT EXISTS deck_revisions (
+        id TEXT PRIMARY KEY,
+        deckId TEXT NOT NULL,
+        createdAt INTEGER NOT NULL,
+        name TEXT NOT NULL
+      )
+    `);
+    await database.execute(
+      "CREATE INDEX IF NOT EXISTS idx_deck_revisions_deckId ON deck_revisions(deckId, createdAt)"
+    );
   },
 };
 

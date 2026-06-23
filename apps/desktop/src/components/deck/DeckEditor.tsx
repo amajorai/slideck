@@ -1,8 +1,25 @@
 import Editor from "@monaco-editor/react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@repo/ui/alert-dialog";
 import { Button } from "@repo/ui/button";
-import { GripVertical, Loader2, Plus, Trash2 } from "lucide-react";
+import { GripVertical, History, Loader2, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SlideRuntime } from "@/components/slides/SlideRuntime";
+import { getDb } from "@/lib/db";
+import {
+  type DeckSnapshot,
+  deleteDeckRecovery,
+  loadDeckRecovery,
+  saveDeckRecovery,
+} from "@/lib/deck/deck-recovery-storage";
 import {
   createDeck,
   loadDeck,
@@ -13,8 +30,39 @@ import { listDeckThemes } from "@/lib/deck/deck-theme";
 import { pngDataUrlToWebpBytes } from "@/lib/deck/slide-thumbnail";
 import type { Deck, Slide } from "@/lib/deck/types";
 import { logger } from "@/lib/logger";
+import {
+  type DeckRevisionMeta,
+  useDeckRevisionStore,
+} from "@/stores/use-deck-revision-store";
 
 const SAVE_DEBOUNCE_MS = 600;
+
+/**
+ * Read the persisted `updatedAt` for a deck from its SQLite row. Used to decide
+ * whether a crash-recovery snapshot is actually newer than the last clean save.
+ */
+async function loadDeckUpdatedAt(deckId: string): Promise<number> {
+  try {
+    const db = await getDb();
+    const rows = await db.select<{ updatedAt: number }[]>(
+      "SELECT updatedAt FROM decks WHERE id = $1",
+      [deckId]
+    );
+    return rows[0]?.updatedAt ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** Build the restorable slide list from a recovery/revision snapshot. */
+function snapshotToSlides(snapshot: DeckSnapshot): Slide[] {
+  return snapshot.slides.map((s) => ({
+    id: s.id,
+    title: s.title,
+    source: s.source,
+    notes: s.notes,
+  }));
+}
 
 function makeStarterSlide(index: number): Slide {
   const heading = `Slide ${index + 1}`;
@@ -80,11 +128,23 @@ export function DeckEditor({ deckId, name }: DeckEditorProps) {
   const [deck, setDeck] = useState<Deck | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [showRecoveryDialog, setShowRecoveryDialog] = useState(false);
+  const [recoverySnapshot, setRecoverySnapshot] = useState<DeckSnapshot | null>(
+    null
+  );
+  const [showRevisions, setShowRevisions] = useState(false);
+
+  const revisions = useDeckRevisionStore((s) => s.revisions);
+  const loadRevisions = useDeckRevisionStore((s) => s.loadRevisions);
+  const createRevision = useDeckRevisionStore((s) => s.createRevision);
+  const restoreRevision = useDeckRevisionStore((s) => s.restoreRevision);
+  const deleteRevision = useDeckRevisionStore((s) => s.deleteRevision);
 
   // Mirrors the latest deck so the debounce timer and unmount flush always
   // persist current state without being captured stale in a closure.
   const deckRef = useRef<Deck | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const recoveryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dragIndexRef = useRef<number | null>(null);
 
   // `name` is only consulted on the create-if-missing path. Holding it in a ref
@@ -119,9 +179,32 @@ export function DeckEditor({ deckId, name }: DeckEditorProps) {
   const persist = useCallback(async (next: Deck) => {
     try {
       await saveDeck(next);
+      // A clean save supersedes any crash-recovery snapshot, so drop it. On a
+      // clean exit no recovery file is left behind to prompt on next launch.
+      await deleteDeckRecovery(next.id);
     } catch (error) {
       logger.error({ err: error, deckId: next.id }, "[DeckEditor] Save failed");
     }
+  }, []);
+
+  // Write a recovery snapshot shortly after each edit. This is debounced
+  // independently of the main save so a crash in the save window (or before the
+  // debounced saveDeck fires) still leaves restorable work on disk.
+  const scheduleRecovery = useCallback(() => {
+    if (recoveryTimerRef.current !== null) {
+      clearTimeout(recoveryTimerRef.current);
+    }
+    recoveryTimerRef.current = setTimeout(() => {
+      recoveryTimerRef.current = null;
+      const current = deckRef.current;
+      if (current) {
+        void saveDeckRecovery(current.id, {
+          title: current.title,
+          theme: current.theme,
+          slides: current.slides,
+        });
+      }
+    }, SAVE_DEBOUNCE_MS);
   }, []);
 
   const flushPendingSave = useCallback(() => {
@@ -136,6 +219,7 @@ export function DeckEditor({ deckId, name }: DeckEditorProps) {
   }, [persist]);
 
   const scheduleSave = useCallback(() => {
+    scheduleRecovery();
     if (saveTimerRef.current !== null) {
       clearTimeout(saveTimerRef.current);
     }
@@ -145,7 +229,7 @@ export function DeckEditor({ deckId, name }: DeckEditorProps) {
         void persist(deckRef.current);
       }
     }, SAVE_DEBOUNCE_MS);
-  }, [persist]);
+  }, [persist, scheduleRecovery]);
 
   const applyDeck = useCallback((next: Deck) => {
     deckRef.current = next;
@@ -157,8 +241,9 @@ export function DeckEditor({ deckId, name }: DeckEditorProps) {
   useEffect(() => {
     let cancelled = false;
     setIsLoading(true);
+    void loadRevisions(deckId);
     loadOrCreateDeck(deckId, nameRef.current)
-      .then((loaded) => {
+      .then(async (loaded) => {
         if (cancelled) {
           return;
         }
@@ -166,6 +251,17 @@ export function DeckEditor({ deckId, name }: DeckEditorProps) {
         setDeck(loaded);
         setSelectedId(loaded.slides[0]?.id ?? null);
         setIsLoading(false);
+        // Offer crash recovery only when a snapshot is newer than the last
+        // clean save (its absence after a clean save means nothing to restore).
+        const recovery = await loadDeckRecovery(deckId);
+        if (cancelled || !recovery) {
+          return;
+        }
+        const updatedAt = await loadDeckUpdatedAt(deckId);
+        if (!cancelled && recovery.savedAt > updatedAt) {
+          setRecoverySnapshot(recovery.snapshot);
+          setShowRecoveryDialog(true);
+        }
       })
       .catch((error) => {
         logger.error({ err: error, deckId }, "[DeckEditor] Load failed");
@@ -176,14 +272,86 @@ export function DeckEditor({ deckId, name }: DeckEditorProps) {
     return () => {
       cancelled = true;
     };
-  }, [deckId]);
+  }, [deckId, loadRevisions]);
 
   // Flush any pending debounced edit when the editor unmounts (tab switch).
   useEffect(
     () => () => {
       flushPendingSave();
+      if (recoveryTimerRef.current !== null) {
+        clearTimeout(recoveryTimerRef.current);
+        recoveryTimerRef.current = null;
+      }
     },
     [flushPendingSave]
+  );
+
+  const handleRecoverApply = useCallback(() => {
+    if (recoverySnapshot && deckRef.current) {
+      const next: Deck = {
+        ...deckRef.current,
+        title: recoverySnapshot.title,
+        theme: recoverySnapshot.theme,
+        slides: snapshotToSlides(recoverySnapshot),
+      };
+      applyDeck(next);
+      setSelectedId(next.slides[0]?.id ?? null);
+      void persist(next);
+    }
+    setShowRecoveryDialog(false);
+    setRecoverySnapshot(null);
+  }, [applyDeck, persist, recoverySnapshot]);
+
+  const handleRecoverDiscard = useCallback(() => {
+    void deleteDeckRecovery(deckId);
+    setShowRecoveryDialog(false);
+    setRecoverySnapshot(null);
+  }, [deckId]);
+
+  const handleSaveRevision = useCallback(
+    (revisionName: string) => {
+      const current = deckRef.current;
+      if (!current) {
+        return;
+      }
+      const trimmed = revisionName.trim();
+      void createRevision(
+        current.id,
+        {
+          title: current.title,
+          theme: current.theme,
+          slides: current.slides,
+        },
+        trimmed.length > 0 ? trimmed : undefined
+      );
+    },
+    [createRevision]
+  );
+
+  const handleRestoreRevision = useCallback(
+    async (revisionId: string) => {
+      const snapshot = await restoreRevision(revisionId, deckId);
+      if (!(snapshot && deckRef.current)) {
+        return;
+      }
+      const next: Deck = {
+        ...deckRef.current,
+        title: snapshot.title,
+        theme: snapshot.theme,
+        slides: snapshotToSlides(snapshot),
+      };
+      applyDeck(next);
+      setSelectedId(next.slides[0]?.id ?? null);
+      void persist(next);
+    },
+    [applyDeck, deckId, persist, restoreRevision]
+  );
+
+  const handleDeleteRevision = useCallback(
+    (revisionId: string) => {
+      void deleteRevision(revisionId, deckId);
+    },
+    [deckId, deleteRevision]
   );
 
   const handleAddSlide = useCallback(() => {
@@ -296,7 +464,13 @@ export function DeckEditor({ deckId, name }: DeckEditorProps) {
         slides={deck.slides}
       />
       <div className="flex min-w-0 flex-1 flex-col">
-        <DeckThemeBar onThemeChange={handleThemeChange} theme={deck.theme} />
+        <DeckThemeBar
+          onSaveRevision={handleSaveRevision}
+          onThemeChange={handleThemeChange}
+          onToggleRevisions={() => setShowRevisions((v) => !v)}
+          revisionsOpen={showRevisions}
+          theme={deck.theme}
+        />
         {selectedSlide ? (
           <div className="flex min-h-0 flex-1 flex-col">
             <div className="flex min-h-0 flex-1">
@@ -344,6 +518,92 @@ export function DeckEditor({ deckId, name }: DeckEditorProps) {
           </div>
         )}
       </div>
+      {showRevisions ? (
+        <RevisionsPanel
+          onDelete={handleDeleteRevision}
+          onRestore={handleRestoreRevision}
+          revisions={revisions}
+        />
+      ) : null}
+      <AlertDialog
+        onOpenChange={setShowRecoveryDialog}
+        open={showRecoveryDialog}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Recover unsaved work?</AlertDialogTitle>
+            <AlertDialogDescription>
+              We found deck edits that were not saved before the app closed.
+              Restore them, or discard to keep the last saved version.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={handleRecoverDiscard}>
+              Discard
+            </AlertDialogCancel>
+            <AlertDialogAction onClick={handleRecoverApply}>
+              Recover
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
+interface RevisionsPanelProps {
+  revisions: DeckRevisionMeta[];
+  onRestore: (revisionId: string) => void;
+  onDelete: (revisionId: string) => void;
+}
+
+/**
+ * Right-hand panel listing this deck's named revision save points, newest first,
+ * each with restore and delete actions.
+ */
+function RevisionsPanel({
+  revisions,
+  onRestore,
+  onDelete,
+}: RevisionsPanelProps) {
+  return (
+    <div className="flex w-64 shrink-0 flex-col border-border border-l bg-muted/30">
+      <div className="flex items-center border-border border-b px-3 py-2">
+        <span className="font-medium text-sm">Revisions</span>
+      </div>
+      {revisions.length === 0 ? (
+        <p className="p-3 text-muted-foreground text-xs">
+          No saved revisions yet. Use "Save revision" to create a restore point.
+        </p>
+      ) : (
+        <ul className="flex-1 overflow-y-auto p-2">
+          {revisions.map((rev) => (
+            <li
+              className="group mb-1 flex items-center gap-1 rounded-md border border-transparent px-2 py-2 hover:bg-background/60"
+              key={rev.id}
+            >
+              <button
+                className="min-w-0 flex-1 truncate text-left text-sm"
+                onClick={() => onRestore(rev.id)}
+                title="Restore this revision"
+                type="button"
+              >
+                {rev.name}
+              </button>
+              <Button
+                aria-label="Delete revision"
+                className="opacity-0 group-hover:opacity-100"
+                onClick={() => onDelete(rev.id)}
+                size="icon"
+                type="button"
+                variant="ghost"
+              >
+                <Trash2 className="size-3.5" />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -437,15 +697,33 @@ function SlideList({
 interface DeckThemeBarProps {
   theme: string;
   onThemeChange: (theme: string) => void;
+  onSaveRevision: (name: string) => void;
+  onToggleRevisions: () => void;
+  revisionsOpen: boolean;
 }
 
 /**
- * Deck-level theme picker. Selecting a theme updates `deck.theme`, which is
- * persisted and threaded into every slide's SlideRuntime preview so the chosen
- * theme applies across the whole deck.
+ * Deck-level theme picker plus revision controls. Selecting a theme updates
+ * `deck.theme`, which is persisted and threaded into every slide's SlideRuntime
+ * preview so the chosen theme applies across the whole deck. The revision
+ * controls let the user name and save a restore point and toggle the revisions
+ * panel. An empty name falls back to a timestamp in the store.
  */
-function DeckThemeBar({ theme, onThemeChange }: DeckThemeBarProps) {
+function DeckThemeBar({
+  theme,
+  onThemeChange,
+  onSaveRevision,
+  onToggleRevisions,
+  revisionsOpen,
+}: DeckThemeBarProps) {
   const themes = listDeckThemes();
+  const [revisionName, setRevisionName] = useState("");
+
+  const saveRevision = () => {
+    onSaveRevision(revisionName);
+    setRevisionName("");
+  };
+
   return (
     <div className="flex items-center gap-2 border-border border-b bg-muted/30 px-3 py-2">
       <label className="text-muted-foreground text-xs" htmlFor="deck-theme">
@@ -463,6 +741,38 @@ function DeckThemeBar({ theme, onThemeChange }: DeckThemeBarProps) {
           </option>
         ))}
       </select>
+      <div className="ml-auto flex items-center gap-1">
+        <input
+          aria-label="Revision name"
+          className="w-40 rounded-md border border-border bg-background px-2 py-1 text-sm"
+          onChange={(e) => setRevisionName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              saveRevision();
+            }
+          }}
+          placeholder="Revision name"
+          value={revisionName}
+        />
+        <Button
+          onClick={saveRevision}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          Save revision
+        </Button>
+        <Button
+          aria-label="Toggle revisions panel"
+          aria-pressed={revisionsOpen}
+          onClick={onToggleRevisions}
+          size="icon"
+          type="button"
+          variant={revisionsOpen ? "secondary" : "ghost"}
+        >
+          <History className="size-4" />
+        </Button>
+      </div>
     </div>
   );
 }

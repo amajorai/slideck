@@ -9,6 +9,11 @@ export const DATA_SCHEMA_VERSIONS = {
   revisions: 1,
   aiProjects: 1,
   decks: 2,
+  // Crash-recovery snapshots for code decks at recovery/decks/{deckId}.json.
+  deckRecovery: 1,
+  // Named revision save points for code decks at
+  // revisions/decks/{deckId}/{revId}.json.
+  deckRevisions: 1,
   // Note: per-slide preview thumbnails live at
   // decks/{id}/thumbnails/{slideId}.webp. They are a REGENERABLE binary cache
   // derived from the already-versioned deck.json + slide source, so they carry

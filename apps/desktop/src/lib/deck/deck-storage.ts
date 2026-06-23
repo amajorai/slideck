@@ -8,6 +8,10 @@ import {
 } from "@tauri-apps/plugin-fs";
 import { getDb } from "@/lib/db";
 import {
+  deleteAllDeckRevisionData,
+  deleteDeckRecovery,
+} from "@/lib/deck/deck-recovery-storage";
+import {
   DECK_SCHEMA_VERSION,
   type Deck,
   type DeckManifest,
@@ -300,11 +304,18 @@ export async function loadDeckCoverUrl(deckId: string): Promise<string | null> {
   }
 }
 
-/** Delete a deck's SQLite record and its decks/{id}/ folder. */
+/**
+ * Delete a deck's SQLite record and its decks/{id}/ folder, plus its
+ * crash-recovery snapshot and named revision save points (data + rows) so no
+ * orphaned recovery/revision state is left behind.
+ */
 export async function deleteDeck(id: string): Promise<void> {
   try {
     const db = await getDb();
     await db.execute("DELETE FROM decks WHERE id = ?", [id]);
+    await db.execute("DELETE FROM deck_revisions WHERE deckId = ?", [id]);
+    await deleteAllDeckRevisionData(id);
+    await deleteDeckRecovery(id);
     const deckDir = await getDeckDir(id);
     if (await exists(deckDir)) {
       await remove(deckDir, { recursive: true });
