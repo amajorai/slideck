@@ -11,6 +11,7 @@ import { posthog } from "./lib/posthog.js";
 import { otelMiddleware } from "./middleware/otel.js";
 import { otelLoggerMiddleware } from "./middleware/otel-logger.js";
 import { polarRouter } from "./routes/polar.js";
+import { templatesRouter } from "./routes/templates.js";
 
 const ALLOWED_ORIGINS = [
   env.CORS_ORIGIN,
@@ -36,6 +37,7 @@ app.use(
 
 app.on(["POST", "GET"], "/api/auth/*", (c) => auth.handler(c.req.raw));
 app.route("/api/polar", polarRouter);
+app.route("/api/templates", templatesRouter);
 
 app.get("/", (c) => {
   return c.text("OK");
