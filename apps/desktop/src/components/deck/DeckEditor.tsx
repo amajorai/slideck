@@ -26,11 +26,13 @@ import {
   Loader2,
   MessageSquarePlus,
   MousePointerClick,
+  Play,
   Plus,
   Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { sileo } from "sileo";
+import { PresentMode } from "@/components/deck/PresentMode";
 import {
   type SelectedElementIdentity,
   SlideRuntime,
@@ -159,6 +161,7 @@ export function DeckEditor({ deckId, name }: DeckEditorProps) {
     null
   );
   const [showRevisions, setShowRevisions] = useState(false);
+  const [presenting, setPresenting] = useState(false);
   const [inspectMode, setInspectMode] = useState(false);
   const [pendingElement, setPendingElement] =
     useState<SelectedElementIdentity | null>(null);
@@ -591,9 +594,21 @@ export function DeckEditor({ deckId, name }: DeckEditorProps) {
   }
 
   const selectedSlide = deck.slides.find((s) => s.id === selectedId) ?? null;
+  const presentStartIndex = Math.max(
+    deck.slides.findIndex((s) => s.id === selectedId),
+    0
+  );
 
   return (
     <div className="flex h-full min-h-0 w-full">
+      {presenting ? (
+        <PresentMode
+          initialIndex={presentStartIndex}
+          onExit={() => setPresenting(false)}
+          slides={deck.slides}
+          themeId={deck.theme}
+        />
+      ) : null}
       <SlideList
         dragIndexRef={dragIndexRef}
         onAdd={handleAddSlide}
@@ -605,7 +620,9 @@ export function DeckEditor({ deckId, name }: DeckEditorProps) {
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <DeckThemeBar
+          canPresent={deck.slides.length > 0}
           deckTitle={deck.title}
+          onPresent={() => setPresenting(true)}
           onSaveAsTemplate={handleSaveAsTemplate}
           onSaveRevision={handleSaveRevision}
           onThemeChange={handleThemeChange}
@@ -857,6 +874,8 @@ interface DeckThemeBarProps {
   onSaveAsTemplate: (name: string) => void;
   onToggleRevisions: () => void;
   revisionsOpen: boolean;
+  onPresent: () => void;
+  canPresent: boolean;
 }
 
 /**
@@ -876,6 +895,8 @@ function DeckThemeBar({
   onSaveAsTemplate,
   onToggleRevisions,
   revisionsOpen,
+  onPresent,
+  canPresent,
 }: DeckThemeBarProps) {
   const themes = listDeckThemes();
   const [revisionName, setRevisionName] = useState("");
@@ -953,6 +974,15 @@ function DeckThemeBar({
           variant={revisionsOpen ? "secondary" : "ghost"}
         >
           <History className="size-4" />
+        </Button>
+        <Button
+          disabled={!canPresent}
+          onClick={onPresent}
+          size="sm"
+          type="button"
+        >
+          <Play className="mr-1 size-4" />
+          Present
         </Button>
       </div>
       <Dialog onOpenChange={setTemplateDialogOpen} open={templateDialogOpen}>
