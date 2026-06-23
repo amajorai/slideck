@@ -24,8 +24,11 @@ const DEFAULT_THEME = "default";
 /**
  * Manifest migrations keyed by source version. Empty at v1 (no prior shape to
  * upgrade); migrate() still runs to stamp a missing schemaVersion to current.
+ *
+ * Exported so the import/export path (deck-transfer.ts) shares ONE map with the
+ * load path, per the data-versioning contract — read and write can't drift.
  */
-const manifestMigrations = {} as const;
+export const manifestMigrations = {} as const;
 
 async function getDecksBaseDir(): Promise<string> {
   const appData = await appDataDir();

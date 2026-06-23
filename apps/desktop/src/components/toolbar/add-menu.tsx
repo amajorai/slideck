@@ -6,7 +6,15 @@ import {
   DropdownMenuTrigger,
 } from "@repo/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@repo/ui/tooltip";
-import { FolderPlus, Image, LayoutTemplate, Plus, Video } from "lucide-react";
+import {
+  FileArchive,
+  FolderInput,
+  FolderPlus,
+  Image,
+  LayoutTemplate,
+  Plus,
+  Video,
+} from "lucide-react";
 import { useCallback, useState } from "react";
 import { openAndLoadImages } from "@/lib/image-file-utils";
 import * as sounds from "@/lib/sounds";
@@ -54,6 +62,24 @@ export function AddMenu({
     setOpen(false);
     onNewProjectClick();
   }, [onNewProjectClick]);
+
+  const handleImportZip = useCallback(async () => {
+    sounds.click();
+    setOpen(false);
+    const { importDeckZipViaDialog } = await import(
+      "@/lib/deck/deck-transfer-actions"
+    );
+    await importDeckZipViaDialog();
+  }, []);
+
+  const handleImportFolder = useCallback(async () => {
+    sounds.click();
+    setOpen(false);
+    const { importDeckFolderViaDialog } = await import(
+      "@/lib/deck/deck-transfer-actions"
+    );
+    await importDeckFolderViaDialog();
+  }, []);
 
   const trigger = (
     <DropdownMenuTrigger
@@ -104,6 +130,14 @@ export function AddMenu({
           <DropdownMenuItem onClick={handleAddVideo}>
             <Video className="size-4" />
             Upload Video
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={handleImportZip}>
+            <FileArchive className="size-4" />
+            Import Deck (ZIP)
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={handleImportFolder}>
+            <FolderInput className="size-4" />
+            Import Deck (Folder)
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

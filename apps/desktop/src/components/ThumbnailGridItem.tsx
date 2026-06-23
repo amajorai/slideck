@@ -3,6 +3,9 @@
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@repo/ui/context-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@repo/ui/tooltip";
@@ -11,9 +14,12 @@ import {
   CircleUser,
   Copy,
   Download,
+  FileArchive,
+  FileCode,
   FolderOpen,
   FolderPlus,
   Loader2,
+  PackageOpen,
   PaintBucket,
   Pencil,
   Trash2,
@@ -394,8 +400,40 @@ export const ThumbnailGridItem = memo(function ThumbnailGridItem({
           }}
         >
           <Download className="mr-2 size-4" />
-          Export
+          Export Image
         </ContextMenuItem>
+        <ContextMenuSub>
+          <ContextMenuSubTrigger>
+            <PackageOpen className="mr-2 size-4" />
+            Export Deck
+          </ContextMenuSubTrigger>
+          <ContextMenuSubContent>
+            <ContextMenuItem
+              onClick={async () => {
+                sounds.download();
+                const { exportDeckZipViaDialog } = await import(
+                  "@/lib/deck/deck-transfer-actions"
+                );
+                await exportDeckZipViaDialog(thumbnail.id, thumbnail.name);
+              }}
+            >
+              <FileArchive className="mr-2 size-4" />
+              As ZIP
+            </ContextMenuItem>
+            <ContextMenuItem
+              onClick={async () => {
+                sounds.download();
+                const { exportDeckHtmlViaDialog } = await import(
+                  "@/lib/deck/deck-transfer-actions"
+                );
+                await exportDeckHtmlViaDialog(thumbnail.id, thumbnail.name);
+              }}
+            >
+              <FileCode className="mr-2 size-4" />
+              As standalone HTML
+            </ContextMenuItem>
+          </ContextMenuSubContent>
+        </ContextMenuSub>
         <ContextMenuItem
           onClick={(e) => {
             sounds.click();
