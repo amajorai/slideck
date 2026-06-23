@@ -926,8 +926,8 @@ export function Gallery({
                     }
                     description={
                       selectedFolder
-                        ? `No projects in "${selectedFolder.name}" yet`
-                        : "Start by adding images or extracting frames from videos"
+                        ? `No decks in "${selectedFolder.name}" yet`
+                        : "Start by creating a deck"
                     }
                     icon={
                       <GalleryThumbnails className="size-10 fill-muted-foreground" />
@@ -935,7 +935,7 @@ export function Gallery({
                     title={
                       selectedFolder
                         ? `"${selectedFolder.name}" is empty`
-                        : "No projects yet"
+                        : "No decks yet"
                     }
                   />
                 ) : (

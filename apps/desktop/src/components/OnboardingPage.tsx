@@ -86,7 +86,7 @@ function UpdateStep() {
             ? "Just a moment..."
             : available
               ? `Version ${available.version} is ready`
-              : "Backstage is fully up to date"}
+              : "Slideck is fully up to date"}
         </p>
       </div>
 
@@ -123,7 +123,7 @@ function UpdateStep() {
         <div className="flex-1 pr-4">
           <p className="font-medium text-sm">Check for updates automatically</p>
           <p className="mt-0.5 text-muted-foreground text-xs leading-snug">
-            Backstage checks for updates when you launch the app
+            Slideck checks for updates when you launch the app
           </p>
         </div>
         <Switch
@@ -209,7 +209,7 @@ function StartupStep() {
   const items = [
     {
       title: "Launch at startup",
-      desc: "Open Backstage automatically when you log in to your computer",
+      desc: "Open Slideck automatically when you log in to your computer",
       checked: launchAtStartup ?? false,
       disabled: launchAtStartup === null,
       onCheckedChange: handleLaunchAtStartup,
@@ -979,26 +979,26 @@ const STEPS = [
   {
     id: "preferences",
     title: "Make it yours",
-    subtitle: "Set up Backstage to match how you work",
+    subtitle: "Set up Slideck to match how you work",
   },
   {
     id: "startup",
     title: "Start your way",
-    subtitle: "Control how Backstage behaves when your computer starts",
+    subtitle: "Control how Slideck behaves when your computer starts",
   },
   {
     id: "welcome",
-    title: "This is your Backstage",
+    title: "This is your Slideck",
     subtitle: "The workspace where your creative work lives and grows",
   },
   {
     id: "local",
     title: "Your work stays on your device",
-    subtitle: "Backstage runs locally. Your files never leave your machine",
+    subtitle: "Slideck runs locally. Your files never leave your machine",
   },
   {
     id: "gallery",
-    title: "Your projects, all in one place",
+    title: "Your decks, all in one place",
     subtitle: "Everything you make, organized exactly the way your brain works",
   },
   {
@@ -1039,12 +1039,12 @@ const STEPS = [
   {
     id: "bgremoval",
     title: "Background removal engine",
-    subtitle: "Choose how Backstage removes backgrounds from your images",
+    subtitle: "Choose how Slideck removes backgrounds from your images",
   },
   {
     id: "privacy",
     title: "Your data, your rules",
-    subtitle: "Choose what Backstage remembers and shares",
+    subtitle: "Choose what Slideck remembers and shares",
   },
   {
     id: "feedback",
@@ -1198,7 +1198,7 @@ export function OnboardingPage({ onComplete }: OnboardingPageProps) {
       <div
         className="relative flex h-10 shrink-0 items-center pr-[148px] pl-[96px]"
         data-tauri-drag-region=""
-      ></div>
+      />
 
       {/* Content card */}
       <div className="mx-1 flex flex-1 flex-col overflow-hidden rounded-xl border-2 border-border bg-background">

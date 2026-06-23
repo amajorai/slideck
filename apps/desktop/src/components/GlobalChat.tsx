@@ -17,7 +17,7 @@ import {
 import { useAppSettingsStore } from "@/stores/use-app-settings-store";
 
 const SYSTEM_PREAMBLE =
-  "You are the in-app assistant for Backstage, a desktop thumbnail design app. " +
+  "You are the in-app assistant for Slideck, a desktop app for building, presenting, and sharing slide decks. " +
   "You can control the app for the user through the available tools — navigate between pages, " +
   "create and edit projects, add or modify layers, and more. When the user asks you to do something " +
   "in the app, take the action with the tools rather than only describing it. Keep replies concise.";
@@ -183,8 +183,8 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
             <div className="space-y-1">
               <p className="font-medium text-sm">How can I help?</p>
               <p className="max-w-[260px] text-muted-foreground text-xs">
-                Ask me to create projects, edit layers, or navigate the app — I
-                can control Backstage for you.
+                Ask me to create decks, edit slides, or navigate the app. I can
+                control Slideck for you.
               </p>
             </div>
           </div>

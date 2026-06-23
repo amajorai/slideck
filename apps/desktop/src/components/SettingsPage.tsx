@@ -1152,7 +1152,7 @@ function AppearanceSettings() {
     <div className="space-y-4">
       <div className="space-y-2">
         <SettingRow
-          description="Open Backstage automatically when you log in to your computer."
+          description="Open Slideck automatically when you log in to your computer."
           title="Launch at startup"
         >
           <Switch
@@ -2856,7 +2856,7 @@ function UpdateSettings() {
             description={
               currentVersion ? `Current version: ${currentVersion}` : undefined
             }
-            title="Backstage"
+            title="Slideck"
           >
             <div className="flex items-center gap-2">
               {available && !downloading && (
