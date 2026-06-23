@@ -357,31 +357,33 @@ function escapeHtml(value: string): string {
 export function buildStandaloneHtml(deck: Deck): string {
   const head = HTML_HEAD.replace("{{TITLE}}", escapeHtml(deck.title || "Deck"));
 
-  const compiledSlides: string[] = [];
+  // Each slide is emitted in its OWN <script> block. A parse-time failure (e.g.
+  // a slide whose TSX has a surviving `import` statement, which Babel does not
+  // transform and would throw at parse in a non-module script) then takes down
+  // only that one block; the others still define their factory, and the missing
+  // one renders the per-slide error box in __mountSlides.
+  const slideScripts: string[] = [];
   const mountRefs: string[] = [];
   for (const slide of deck.slides) {
     const safeId = sanitizeId(slide.id);
+    let body: string;
     try {
-      compiledSlides.push(compileSlide(slide.source, safeId));
-      mountRefs.push(`window.__slide_${safeId}`);
+      body = compileSlide(slide.source, safeId);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      compiledSlides.push(
-        `window.__slide_${safeId} = function () { return window.React.createElement("div", { className: "slide-error" }, ${JSON.stringify(
-          `Slide failed to compile: ${message}`
-        )}); };`
-      );
-      mountRefs.push(`window.__slide_${safeId}`);
+      body = `window.__slide_${safeId} = function () { return window.React.createElement("div", { className: "slide-error" }, ${JSON.stringify(
+        `Slide failed to compile: ${message}`
+      )}); };`;
     }
+    // A slide whose source contains the literal "</script>" (e.g. inside a
+    // string) would otherwise close the inlined block early. Neutralize it; the
+    // JS string value is unchanged because "<\/script>" parses identically.
+    const safeBody = body.replace(CLOSE_SCRIPT_RE, "<\\/script");
+    slideScripts.push(`<script>\n${safeBody}\n</script>\n`);
+    mountRefs.push(`window.__slide_${safeId}`);
   }
 
-  // A slide whose source contains the literal "</script>" (e.g. inside a string)
-  // would otherwise close the inlined script block early. Neutralize it; the JS
-  // string value is unchanged because "<\/script>" parses identically.
-  const slideBody = compiledSlides
-    .join("\n")
-    .replace(CLOSE_SCRIPT_RE, "<\\/script");
-  const slidesScript = `<script>\n${slideBody}\n</script>\n`;
+  const slidesScript = slideScripts.join("");
   const mountScript = `<script>\nwindow.__mountSlides([${mountRefs.join(", ")}]);\n</script>\n`;
 
   return `${head}${RUNTIME}${slidesScript}${mountScript}</body>\n</html>\n`;
