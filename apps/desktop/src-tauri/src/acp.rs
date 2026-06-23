@@ -219,6 +219,34 @@ pub fn tool_definitions() -> serde_json::Value {
             "name": "slideck_get_active_project",
             "description": "Get metadata about the currently open project: id, name, and canvas dimensions. Returns null if no project is open.",
             "inputSchema": { "type": "object", "properties": {}, "required": [] }
+        },
+        {
+            "name": "slideck_get_deck_slides",
+            "description": "List the slides of the deck currently open in the deck editor, in order: each slide's id, title, and index, plus the id of the selected slide. Returns an error if no deck editor is open.",
+            "inputSchema": { "type": "object", "properties": {}, "required": [] }
+        },
+        {
+            "name": "slideck_get_slide_source",
+            "description": "Read the TSX source code of a slide in the open deck. Defaults to the currently selected slide; pass slideId to target a specific one. Use this to locate an element the user selected in the live preview (by its DOM path / tag / text) before editing.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "slideId": { "type": "string", "description": "Optional slide id. Defaults to the selected slide." }
+                },
+                "required": []
+            }
+        },
+        {
+            "name": "slideck_update_slide_source",
+            "description": "Replace the full TSX source code of a slide in the open deck. The slide must default-export a React component. Defaults to the currently selected slide; pass slideId to target a specific one. The change appears immediately in both the code editor and the live preview, and is persisted.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "slideId": { "type": "string", "description": "Optional slide id. Defaults to the selected slide." },
+                    "source": { "type": "string", "description": "The complete new TSX source for the slide." }
+                },
+                "required": ["source"]
+            }
         }
     ])
 }

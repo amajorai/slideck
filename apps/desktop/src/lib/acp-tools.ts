@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { renderLayersToCanvas } from "@/lib/canvas-renderer";
+import { useDeckEditStore } from "@/stores/use-deck-edit-store";
 import type {
   ImageLayer,
   ShapeLayer,
@@ -409,6 +410,92 @@ function handleGetActiveProject(): ToolResult {
   };
 }
 
+/**
+ * Resolve the slide an ACP slide tool should act on: the explicit `slideId`
+ * argument when given, otherwise the editor's currently-selected slide.
+ */
+function resolveTargetSlideId(args: Record<string, unknown>): string | null {
+  const explicit = args.slideId;
+  if (typeof explicit === "string" && explicit.length > 0) {
+    return explicit;
+  }
+  return useDeckEditStore.getState().binding?.getSelectedSlideId() ?? null;
+}
+
+function handleGetDeckSlides(): ToolResult {
+  const binding = useDeckEditStore.getState().binding;
+  if (!binding) {
+    return {
+      success: false,
+      error: "No deck editor is open. Open a deck to read its slides.",
+    };
+  }
+  return {
+    success: true,
+    deckId: binding.deckId,
+    selectedSlideId: binding.getSelectedSlideId(),
+    slides: binding.getSlides().map((s, index) => ({
+      id: s.id,
+      title: s.title ?? `Slide ${index + 1}`,
+      index,
+    })),
+  };
+}
+
+function handleGetSlideSource(args: Record<string, unknown>): ToolResult {
+  const binding = useDeckEditStore.getState().binding;
+  if (!binding) {
+    return {
+      success: false,
+      error: "No deck editor is open. Open a deck to read its slides.",
+    };
+  }
+  const slideId = resolveTargetSlideId(args);
+  if (!slideId) {
+    return {
+      success: false,
+      error: "No slide is selected and none was given.",
+    };
+  }
+  const slide = binding.getSlides().find((s) => s.id === slideId);
+  if (!slide) {
+    return { success: false, error: `Slide not found: ${slideId}` };
+  }
+  return {
+    success: true,
+    deckId: binding.deckId,
+    slideId: slide.id,
+    title: slide.title,
+    source: slide.source,
+  };
+}
+
+function handleUpdateSlideSource(args: Record<string, unknown>): ToolResult {
+  const binding = useDeckEditStore.getState().binding;
+  if (!binding) {
+    return {
+      success: false,
+      error: "No deck editor is open. Open a deck to edit its slides.",
+    };
+  }
+  const source = args.source;
+  if (typeof source !== "string") {
+    return { success: false, error: "source (string) is required" };
+  }
+  const slideId = resolveTargetSlideId(args);
+  if (!slideId) {
+    return {
+      success: false,
+      error: "No slide is selected and none was given.",
+    };
+  }
+  const updated = binding.updateSlideSource(slideId, source);
+  if (!updated) {
+    return { success: false, error: `Slide not found: ${slideId}` };
+  }
+  return { success: true, deckId: binding.deckId, slideId };
+}
+
 const TOOL_HANDLERS: Record<
   string,
   (args: Record<string, unknown>) => ToolResult | Promise<ToolResult>
@@ -432,6 +519,9 @@ const TOOL_HANDLERS: Record<
   slideck_export_canvas: () => handleExportCanvas(),
   slideck_set_background_color: handleSetBackgroundColor,
   slideck_get_active_project: () => handleGetActiveProject(),
+  slideck_get_deck_slides: () => handleGetDeckSlides(),
+  slideck_get_slide_source: handleGetSlideSource,
+  slideck_update_slide_source: handleUpdateSlideSource,
 };
 
 export async function dispatchAcpToolCall(call: AcpToolCall): Promise<void> {

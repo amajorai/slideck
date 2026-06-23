@@ -36,6 +36,12 @@ const MASTER_ENTRY = "/DeckMaster.tsx";
 const THUMBNAIL_MESSAGE_TYPE = "slideck:slide-thumbnail";
 
 /**
+ * Tag identifying element-select messages posted from inside the preview iframe
+ * when "inspect" mode is on and the user clicks an element.
+ */
+const ELEMENT_SELECT_MESSAGE_TYPE = "slideck:element-select";
+
+/**
  * Version of html-to-image installed INSIDE the Sandpack sandbox. Fetched by
  * Sandpack's own bundler, so it does not touch this app's package.json/bun.lock.
  */
@@ -44,7 +50,7 @@ const HTML_TO_IMAGE_VERSION = "1.11.11";
 interface EntryOptions {
   /** When true, append the html-to-image capture tail. */
   capture: boolean;
-  /** The slide id embedded in the capture postMessage. */
+  /** The slide id embedded in the capture/select postMessage. */
   slideId: string;
   /**
    * When true, wrap the slide in the injected DeckMaster layout so the deck
@@ -52,6 +58,12 @@ interface EntryOptions {
    * this entry, so the `:root` CSS variables are available either way.
    */
   withMaster: boolean;
+  /**
+   * When true, append the element-select (inspect) tail: clicking an element
+   * highlights it and posts its identity to the host. Off by default so normal
+   * previews never intercept the slide's own click handlers.
+   */
+  inspect: boolean;
 }
 
 /**
@@ -75,6 +87,7 @@ function buildEntrySource(options: EntryOptions): string {
     ? "<DeckMaster><App /></DeckMaster>"
     : "<App />";
   const captureTail = options.capture ? buildCaptureTail(options.slideId) : "";
+  const inspectTail = options.inspect ? buildInspectTail(options.slideId) : "";
 
   // html-to-image is imported DYNAMICALLY inside captureThumbnail (never at the
   // module top level) so that a failure to resolve/install it can never throw
@@ -93,7 +106,114 @@ root.render(
     ${tree}
   </StrictMode>
 );
-${captureTail}`;
+${captureTail}${inspectTail}`;
+}
+
+/**
+ * The inspect tail: when "inspect" mode is on, hovering outlines elements and a
+ * click highlights the target, computes a DOM path + a small identity snippet,
+ * and postMessages it to the host (tagged with the slide id). The click is
+ * intercepted in the capture phase so it never triggers the slide's own
+ * handlers. The host (Tauri origin) cannot read this cross-origin iframe's DOM
+ * directly, so the identity is gathered inside the sandbox and posted up.
+ */
+function buildInspectTail(slideId: string): string {
+  return `
+const SLIDECK_INSPECT_SLIDE_ID = ${JSON.stringify(slideId)};
+const SLIDECK_SELECT_TYPE = ${JSON.stringify(ELEMENT_SELECT_MESSAGE_TYPE)};
+
+function slideckDomPath(el) {
+  const parts = [];
+  let node = el;
+  while (node && node.nodeType === 1 && node !== document.body) {
+    let part = node.tagName.toLowerCase();
+    if (node.id) {
+      part += "#" + node.id;
+      parts.unshift(part);
+      break;
+    }
+    const parent = node.parentElement;
+    if (parent) {
+      const sameTag = Array.prototype.filter.call(
+        parent.children,
+        (c) => c.tagName === node.tagName
+      );
+      if (sameTag.length > 1) {
+        const idx = sameTag.indexOf(node) + 1;
+        part += ":nth-of-type(" + idx + ")";
+      }
+    }
+    parts.unshift(part);
+    node = node.parentElement;
+  }
+  return parts.join(" > ");
+}
+
+const SLIDECK_HOVER_OUTLINE = "2px solid rgba(59,130,246,0.9)";
+let slideckLastHover = null;
+let slideckLastOutline = "";
+
+function slideckClearHover() {
+  if (slideckLastHover) {
+    slideckLastHover.style.outline = slideckLastOutline;
+    slideckLastHover = null;
+  }
+}
+
+document.addEventListener(
+  "mouseover",
+  (event) => {
+    const target = event.target;
+    if (!(target instanceof Element) || target === slideckLastHover) {
+      return;
+    }
+    slideckClearHover();
+    slideckLastHover = target;
+    slideckLastOutline = target.style.outline;
+    target.style.outline = SLIDECK_HOVER_OUTLINE;
+  },
+  true
+);
+
+document.addEventListener("mouseout", slideckClearHover, true);
+
+document.addEventListener(
+  "click",
+  (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const text = (target.textContent || "").trim().slice(0, 200);
+    const openingTag = (target.outerHTML || "").split(">")[0].slice(0, 200);
+    try {
+      window.top.postMessage(
+        {
+          type: SLIDECK_SELECT_TYPE,
+          slideId: SLIDECK_INSPECT_SLIDE_ID,
+          element: {
+            domPath: slideckDomPath(target),
+            tagName: target.tagName.toLowerCase(),
+            elementId: target.id || undefined,
+            className:
+              typeof target.className === "string" && target.className
+                ? target.className
+                : undefined,
+            text: text || undefined,
+            outerHtmlSnippet: openingTag ? openingTag + ">" : undefined,
+          },
+        },
+        "*"
+      );
+    } catch (_error) {
+      // Posting to the host failed; selection simply does not register.
+    }
+  },
+  true
+);
+`;
 }
 
 /**
@@ -186,6 +306,19 @@ export interface SlideRuntimeProps {
    * it (e.g. as webp). Only fires when `captureThumbnail` is enabled.
    */
   onThumbnail?: (dataUrl: string, slideId: string) => void;
+  /**
+   * Opt-in: enable inspect mode. Clicking an element in the preview highlights
+   * it and posts its identity to the host. Only supported for tsx sources (the
+   * static html template has no module entry to inject the helper into). Default
+   * off so normal previews never intercept the slide's own click handlers.
+   * Toggling this re-bundles the preview because it changes the injected entry.
+   */
+  inspect?: boolean;
+  /**
+   * Called with the captured element identity and originating slide id each time
+   * the user clicks an element while inspect mode is on.
+   */
+  onElementSelect?: (element: SelectedElementIdentity, slideId: string) => void;
 }
 
 interface ThumbnailMessage {
@@ -202,6 +335,70 @@ function isThumbnailMessage(data: unknown): data is ThumbnailMessage {
     typeof (data as { slideId?: unknown }).slideId === "string" &&
     typeof (data as { dataUrl?: unknown }).dataUrl === "string"
   );
+}
+
+/**
+ * Identity of an element clicked in the preview while inspect mode is on,
+ * gathered inside the sandbox and posted up to the host. Best-effort DOM
+ * descriptor: there is no runtime DOM->source map, so the caller/agent uses this
+ * to locate the element in the slide source.
+ */
+export interface SelectedElementIdentity {
+  domPath: string;
+  tagName: string;
+  elementId?: string;
+  className?: string;
+  text?: string;
+  outerHtmlSnippet?: string;
+}
+
+interface ElementSelectMessage {
+  type: typeof ELEMENT_SELECT_MESSAGE_TYPE;
+  slideId: string;
+  element: SelectedElementIdentity;
+}
+
+function isElementSelectMessage(data: unknown): data is ElementSelectMessage {
+  if (typeof data !== "object" || data === null) {
+    return false;
+  }
+  const candidate = data as {
+    type?: unknown;
+    slideId?: unknown;
+    element?: unknown;
+  };
+  return (
+    candidate.type === ELEMENT_SELECT_MESSAGE_TYPE &&
+    typeof candidate.slideId === "string" &&
+    typeof candidate.element === "object" &&
+    candidate.element !== null &&
+    typeof (candidate.element as { domPath?: unknown }).domPath === "string"
+  );
+}
+
+/**
+ * Listens on the host window for tagged element-select messages posted from the
+ * sandbox (inspect mode) and forwards them to `onElementSelect`. Lives in the
+ * host (Tauri) origin, like the thumbnail listener.
+ */
+function SlideElementSelectListener({
+  onElementSelect,
+}: {
+  onElementSelect: (element: SelectedElementIdentity, slideId: string) => void;
+}) {
+  useEffect(() => {
+    const handleMessage = (event: MessageEvent) => {
+      if (isElementSelectMessage(event.data)) {
+        onElementSelect(event.data.element, event.data.slideId);
+      }
+    };
+    window.addEventListener("message", handleMessage);
+    return () => {
+      window.removeEventListener("message", handleMessage);
+    };
+  }, [onElementSelect]);
+
+  return null;
 }
 
 /**
@@ -331,6 +528,8 @@ export function SlideRuntime({
   captureThumbnail,
   slideId,
   onThumbnail,
+  inspect,
+  onElementSelect,
 }: SlideRuntimeProps) {
   const isHtml = source === "html";
   // Capture only works for tsx slides: it injects a custom module entry, which
@@ -338,6 +537,8 @@ export function SlideRuntime({
   const captureEnabled = Boolean(captureThumbnail) && !isHtml;
   // Theming/master layout also only apply to tsx slides (same reason).
   const themeEnabled = themeId !== undefined && !isHtml;
+  // Inspect mode also injects into the module entry, so it is tsx-only too.
+  const inspectEnabled = Boolean(inspect) && !isHtml;
 
   // The `files` object is the controlled source of truth. SandpackProvider
   // re-derives its state (and re-bundles, hot-reloading the preview) whenever
@@ -349,9 +550,9 @@ export function SlideRuntime({
       return buildHtmlFiles(code, extraAssets);
     }
     const tsxFiles = buildTsxFiles(code, extraAssets);
-    // Without capture or theming, the stock template entry is used unchanged so
-    // existing callers render byte-identically.
-    if (!(captureEnabled || themeEnabled)) {
+    // Without capture, theming, or inspect, the stock template entry is used
+    // unchanged so existing callers render byte-identically.
+    if (!(captureEnabled || themeEnabled || inspectEnabled)) {
       return tsxFiles;
     }
     // Override the template entry with our own. When theming, also inject the
@@ -363,6 +564,7 @@ export function SlideRuntime({
         capture: captureEnabled,
         slideId: slideId ?? "",
         withMaster: themeEnabled,
+        inspect: inspectEnabled,
       }),
     };
     if (themeEnabled) {
@@ -371,7 +573,16 @@ export function SlideRuntime({
       withEntry[MASTER_ENTRY] = MASTER_LAYOUT_SOURCE;
     }
     return withEntry;
-  }, [code, isHtml, assets, captureEnabled, themeEnabled, themeId, slideId]);
+  }, [
+    code,
+    isHtml,
+    assets,
+    captureEnabled,
+    themeEnabled,
+    inspectEnabled,
+    themeId,
+    slideId,
+  ]);
 
   // Merge the in-sandbox html-to-image dependency only when capturing.
   const customSetup = useMemo(() => {
@@ -401,6 +612,9 @@ export function SlideRuntime({
       </SandpackProvider>
       {captureEnabled && onThumbnail ? (
         <SlideThumbnailListener onThumbnail={onThumbnail} />
+      ) : null}
+      {inspectEnabled && onElementSelect ? (
+        <SlideElementSelectListener onElementSelect={onElementSelect} />
       ) : null}
     </div>
   );

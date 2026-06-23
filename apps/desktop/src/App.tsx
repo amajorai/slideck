@@ -51,6 +51,7 @@ import { setAxiomLoggingEnabled } from "@/lib/logger";
 import { initPostHog, trackPage } from "@/lib/posthog";
 import * as sounds from "@/lib/sounds";
 import { useAppSettingsStore } from "@/stores/use-app-settings-store";
+import { useDeckEditStore } from "@/stores/use-deck-edit-store";
 import { type Layer, useEditorStore } from "@/stores/use-editor-store";
 import { useFolderStore } from "@/stores/use-folder-store";
 import {
@@ -111,6 +112,7 @@ export default function App() {
     "settings" | "ai-generate" | null
   >(null);
   const [chatOpen, setChatOpen] = useState(false);
+  const lastOpenChatRequestRef = useRef(0);
 
   const saveProject = useGalleryStore((s) => s.saveProject);
   const isGalleryLoaded = useGalleryStore((s) => s.isLoaded);
@@ -182,6 +184,22 @@ export default function App() {
   useEffect(() => {
     trackPage(page);
   }, [page]);
+
+  // The deck editor's "Send to chat" action requests the assistant panel to
+  // open via a one-shot counter on the deck-edit store (App owns `chatOpen`, the
+  // single source of truth, so the store never mirrors the boolean). Opening on
+  // each increment lets the user freely close the panel afterward.
+  useEffect(() => {
+    const initial = useDeckEditStore.getState().openChatRequest;
+    const unsubscribe = useDeckEditStore.subscribe((state) => {
+      if (state.openChatRequest !== lastOpenChatRequestRef.current) {
+        lastOpenChatRequestRef.current = state.openChatRequest;
+        setChatOpen(true);
+      }
+    });
+    lastOpenChatRequestRef.current = initial;
+    return unsubscribe;
+  }, []);
 
   // Restore persisted tabs once gallery and settings are ready
   useEffect(() => {

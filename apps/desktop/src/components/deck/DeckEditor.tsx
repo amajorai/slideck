@@ -24,12 +24,17 @@ import {
   History,
   LayoutTemplate,
   Loader2,
+  MessageSquarePlus,
+  MousePointerClick,
   Plus,
   Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { sileo } from "sileo";
-import { SlideRuntime } from "@/components/slides/SlideRuntime";
+import {
+  type SelectedElementIdentity,
+  SlideRuntime,
+} from "@/components/slides/SlideRuntime";
 import { getDb } from "@/lib/db";
 import {
   type DeckSnapshot,
@@ -50,6 +55,7 @@ import { saveDeckAsTemplate } from "@/lib/deck/template-storage";
 import type { Deck, Slide } from "@/lib/deck/types";
 import { dataUrlToBytes } from "@/lib/fs-utils";
 import { logger } from "@/lib/logger";
+import { useDeckEditStore } from "@/stores/use-deck-edit-store";
 import {
   type DeckRevisionMeta,
   useDeckRevisionStore,
@@ -153,6 +159,9 @@ export function DeckEditor({ deckId, name }: DeckEditorProps) {
     null
   );
   const [showRevisions, setShowRevisions] = useState(false);
+  const [inspectMode, setInspectMode] = useState(false);
+  const [pendingElement, setPendingElement] =
+    useState<SelectedElementIdentity | null>(null);
 
   const revisions = useDeckRevisionStore((s) => s.revisions);
   const loadRevisions = useDeckRevisionStore((s) => s.loadRevisions);
@@ -172,6 +181,11 @@ export function DeckEditor({ deckId, name }: DeckEditorProps) {
   // edit cannot re-trigger a reload that would discard a pending in-memory edit.
   const nameRef = useRef(name);
   nameRef.current = name;
+
+  // Mirror the selected slide id so the deck-edit binding (consumed by ACP tool
+  // handlers) always sees the current selection without a stale closure.
+  const selectedIdRef = useRef<string | null>(null);
+  selectedIdRef.current = selectedId;
 
   // Re-encode a captured PNG to webp and cache it. The slide id is the one the
   // sandbox tagged the capture with, NOT the currently-selected slide, so a late
@@ -469,6 +483,78 @@ export function DeckEditor({ deckId, name }: DeckEditorProps) {
     [applyDeck, scheduleSave, selectedId]
   );
 
+  // Update a specific slide's source through the same in-memory path as a
+  // manual edit. Used by the deck-edit binding so an ACP tool write refreshes
+  // Monaco + the preview AND persists via the debounced save (a direct disk
+  // write would be clobbered by the editor's pending save). Returns whether the
+  // slide existed.
+  const applySlideSource = useCallback(
+    (slideId: string, source: string): boolean => {
+      const current = deckRef.current;
+      if (!current) {
+        return false;
+      }
+      const exists = current.slides.some((s) => s.id === slideId);
+      if (!exists) {
+        return false;
+      }
+      const slides = current.slides.map((s) =>
+        s.id === slideId ? { ...s, source } : s
+      );
+      const next: Deck = { ...current, slides };
+      applyDeck(next);
+      scheduleSave();
+      return true;
+    },
+    [applyDeck, scheduleSave]
+  );
+
+  // Register this editor as the active deck-edit binding so the AI assistant's
+  // slide tools (slideck_get/update_slide_source) act on the live in-memory
+  // deck. Re-registers only when the deck id changes; the callbacks read refs so
+  // they never go stale.
+  useEffect(() => {
+    const store = useDeckEditStore.getState();
+    store.registerBinding({
+      deckId,
+      getSlides: () =>
+        (deckRef.current?.slides ?? []).map((s) => ({
+          id: s.id,
+          title: s.title,
+          source: s.source,
+        })),
+      getSelectedSlideId: () => selectedIdRef.current,
+      updateSlideSource: (slideId, source) => applySlideSource(slideId, source),
+    });
+    return () => {
+      useDeckEditStore.getState().unregisterBinding(deckId);
+    };
+  }, [deckId, applySlideSource]);
+
+  const handleElementSelect = useCallback(
+    (element: SelectedElementIdentity) => {
+      setPendingElement(element);
+    },
+    []
+  );
+
+  const handleSendElementToChat = useCallback(() => {
+    if (!(pendingElement && selectedIdRef.current)) {
+      return;
+    }
+    useDeckEditStore.getState().sendElementToChat({
+      deckId,
+      slideId: selectedIdRef.current,
+      domPath: pendingElement.domPath,
+      tagName: pendingElement.tagName,
+      elementId: pendingElement.elementId,
+      className: pendingElement.className,
+      text: pendingElement.text,
+      outerHtmlSnippet: pendingElement.outerHtmlSnippet,
+    });
+    setPendingElement(null);
+  }, [deckId, pendingElement]);
+
   const handleNotesChange = useCallback(
     (value: string) => {
       if (!(deckRef.current && selectedId)) {
@@ -547,16 +633,29 @@ export function DeckEditor({ deckId, name }: DeckEditorProps) {
                   value={selectedSlide.source}
                 />
               </div>
-              <div className="min-w-0 flex-1 bg-background">
-                <SlideRuntime
-                  captureThumbnail
-                  code={selectedSlide.source}
-                  key={selectedSlide.id}
-                  onThumbnail={handleThumbnail}
-                  slideId={selectedSlide.id}
-                  source="tsx"
-                  themeId={deck.theme}
+              <div className="flex min-w-0 flex-1 flex-col bg-background">
+                <PreviewToolbar
+                  inspectMode={inspectMode}
+                  onSendToChat={handleSendElementToChat}
+                  onToggleInspect={() => {
+                    setInspectMode((v) => !v);
+                    setPendingElement(null);
+                  }}
+                  pendingElement={pendingElement}
                 />
+                <div className="min-h-0 flex-1">
+                  <SlideRuntime
+                    captureThumbnail
+                    code={selectedSlide.source}
+                    inspect={inspectMode}
+                    key={selectedSlide.id}
+                    onElementSelect={handleElementSelect}
+                    onThumbnail={handleThumbnail}
+                    slideId={selectedSlide.id}
+                    source="tsx"
+                    themeId={deck.theme}
+                  />
+                </div>
               </div>
             </div>
             <SpeakerNotes
@@ -887,6 +986,65 @@ function DeckThemeBar({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+interface PreviewToolbarProps {
+  inspectMode: boolean;
+  onToggleInspect: () => void;
+  pendingElement: SelectedElementIdentity | null;
+  onSendToChat: () => void;
+}
+
+/**
+ * Toolbar above the live preview. The inspect toggle turns on element selection
+ * in the SlideRuntime iframe; clicking an element captures it as
+ * `pendingElement`, which can then be sent to the AI chat as context so the
+ * assistant can act on it via the slide-source tools.
+ */
+function PreviewToolbar({
+  inspectMode,
+  onToggleInspect,
+  pendingElement,
+  onSendToChat,
+}: PreviewToolbarProps) {
+  return (
+    <div className="flex items-center gap-2 border-border border-b bg-muted/30 px-3 py-2">
+      <Button
+        aria-label="Toggle element inspector"
+        aria-pressed={inspectMode}
+        onClick={onToggleInspect}
+        size="sm"
+        type="button"
+        variant={inspectMode ? "secondary" : "ghost"}
+      >
+        <MousePointerClick className="mr-1 size-4" />
+        {inspectMode ? "Inspecting" : "Inspect"}
+      </Button>
+      {pendingElement ? (
+        <div className="flex min-w-0 items-center gap-2">
+          <span
+            className="truncate font-mono text-muted-foreground text-xs"
+            title={pendingElement.domPath}
+          >
+            {pendingElement.domPath}
+          </span>
+          <Button
+            onClick={onSendToChat}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            <MessageSquarePlus className="mr-1 size-4" />
+            Send to chat
+          </Button>
+        </div>
+      ) : inspectMode ? (
+        <span className="text-muted-foreground text-xs">
+          Click an element in the preview to capture it.
+        </span>
+      ) : null}
     </div>
   );
 }

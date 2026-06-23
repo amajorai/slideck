@@ -15,6 +15,41 @@ import {
   toUIMessages,
 } from "@/lib/agent-chat-adapter";
 import { useAppSettingsStore } from "@/stores/use-app-settings-store";
+import {
+  type SelectedElement,
+  useDeckEditStore,
+} from "@/stores/use-deck-edit-store";
+
+/**
+ * Render a captured preview element as a compact prompt block the agent can use
+ * to locate the element in the slide source (there is no runtime DOM->source
+ * map). The agent reads the source with slideck_get_slide_source and edits it
+ * with slideck_update_slide_source.
+ */
+function formatElementContext(element: SelectedElement): string {
+  const lines = [
+    "The user selected an element in the live slide preview:",
+    `- slideId: ${element.slideId}`,
+    `- DOM path: ${element.domPath}`,
+    `- tag: ${element.tagName}`,
+  ];
+  if (element.elementId) {
+    lines.push(`- id: ${element.elementId}`);
+  }
+  if (element.className) {
+    lines.push(`- class: ${element.className}`);
+  }
+  if (element.text) {
+    lines.push(`- text: ${element.text}`);
+  }
+  if (element.outerHtmlSnippet) {
+    lines.push(`- opening tag: ${element.outerHtmlSnippet}`);
+  }
+  lines.push(
+    "Use slideck_get_slide_source to read this slide and slideck_update_slide_source to edit it."
+  );
+  return lines.join("\n");
+}
 
 const SYSTEM_PREAMBLE =
   "You are the in-app assistant for Slideck, a desktop app for building, presenting, and sharing slide decks. " +
@@ -41,6 +76,13 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
     (s) => s.setAcpTextGenAgentId
   );
 
+  // Element context handed off from the deck editor's "Send to chat" action. It
+  // is prepended to the next prompt and cleared once that turn is sent.
+  const chatElementContext = useDeckEditStore((s) => s.chatElementContext);
+  const clearChatElementContext = useDeckEditStore(
+    (s) => s.clearChatElementContext
+  );
+
   const selectedAgent = acpTextGenAgentId
     ? (acpAgents.find((a) => a.id === acpTextGenAgentId) ?? null)
     : null;
@@ -60,9 +102,19 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
       .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content}`)
       .join("\n");
 
+    // Fold any pending selected-element context into this turn, then clear it so
+    // it is not re-attached to later messages.
+    const elementContext = chatElementContext;
+    if (elementContext) {
+      clearChatElementContext();
+    }
+    const userContent = elementContext
+      ? `${formatElementContext(elementContext)}\n\n${trimmed}`
+      : trimmed;
+
     setMessages((prev) => [
       ...prev,
-      { id: crypto.randomUUID(), role: "user", content: trimmed },
+      { id: crypto.randomUUID(), role: "user", content: userContent },
     ]);
     setIsLoading(true);
 
@@ -86,7 +138,7 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
 
       const prompt = `${SYSTEM_PREAMBLE}\n\n${
         history ? `Conversation so far:\n${history}\n\n` : ""
-      }User: ${trimmed}`;
+      }User: ${userContent}`;
 
       const response = await acpPrompt(selectedAgent, prompt);
       appendAssistant(
@@ -171,6 +223,29 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
           </SelectContent>
         </Select>
       </div>
+
+      {/* Pending selected-element context chip */}
+      {chatElementContext ? (
+        <div className="flex items-center gap-2 border-border border-b bg-muted/40 px-4 py-2">
+          <span className="shrink-0 text-muted-foreground text-xs">
+            Element
+          </span>
+          <span
+            className="min-w-0 flex-1 truncate font-mono text-xs"
+            title={chatElementContext.domPath}
+          >
+            {chatElementContext.domPath}
+          </span>
+          <button
+            aria-label="Remove element context"
+            className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            onClick={clearChatElementContext}
+            type="button"
+          >
+            <X className="size-3.5" />
+          </button>
+        </div>
+      ) : null}
 
       {/* Message feed + composer (agent-elements) */}
       <AgentChat
