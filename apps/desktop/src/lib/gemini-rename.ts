@@ -22,7 +22,7 @@ export async function generateThumbnailName(
         mimeType,
       },
     },
-    "Generate a concise, descriptive title for this YouTube thumbnail image. Return ONLY the title text, nothing else. Max 60 characters.",
+    "Generate a concise, descriptive title for this image. Return ONLY the title text, nothing else. Max 60 characters.",
   ]);
 
   return result.response.text().trim().replace(QUOTE_TRIM_REGEX, "");

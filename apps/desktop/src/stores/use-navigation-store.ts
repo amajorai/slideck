@@ -7,7 +7,6 @@ export type NavigablePage =
   | "trash"
   | "settings"
   | "explore"
-  | "my-channel"
   | "archive";
 
 interface NavigationStore {

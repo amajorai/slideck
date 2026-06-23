@@ -1,4 +1,3 @@
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { Command } from "cmdk";
 import {
   ArchiveIcon,
@@ -22,7 +21,6 @@ import {
   SparklesIcon,
   SunIcon,
   TrashIcon,
-  TvIcon,
   UploadIcon,
   VideoIcon,
   Volume2Icon,
@@ -31,8 +29,6 @@ import { useCallback, useEffect, useState } from "react";
 import { sileo } from "sileo";
 import { checkForUpdate, useUpdateStore } from "@/hooks/use-app-updater";
 import * as sounds from "@/lib/sounds";
-import { searchVideos, type YoutubeVideo } from "@/lib/youtube-api";
-import { getYoutubeApiKey } from "@/lib/youtube-store";
 import { useAppSettingsStore } from "@/stores/use-app-settings-store";
 import {
   type ThumbnailItem,
@@ -94,21 +90,11 @@ export function CommandPalette({
   const checking = useUpdateStore((s) => s.checking);
 
   const [search, setSearch] = useState("");
-  const [ytApiKey, setYtApiKey] = useState<string | null>(null);
-  const [ytResults, setYtResults] = useState<YoutubeVideo[]>([]);
-  const [ytLoading, setYtLoading] = useState(false);
   const [projectPage, setProjectPage] = useState(1);
-
-  useEffect(() => {
-    getYoutubeApiKey()
-      .then(setYtApiKey)
-      .catch(() => {});
-  }, []);
 
   useEffect(() => {
     if (!open) {
       setSearch("");
-      setYtResults([]);
       setProjectPage(1);
     }
   }, [open]);
@@ -128,29 +114,9 @@ export function CommandPalette({
     return () => window.removeEventListener("keydown", handler, true);
   }, [open, onOpenChange]);
 
-  useEffect(() => {
-    if (!ytApiKey || search.trim().length < 2) {
-      setYtResults([]);
-      return;
-    }
-    const timer = setTimeout(async () => {
-      setYtLoading(true);
-      try {
-        const { videos } = await searchVideos(ytApiKey, search.trim(), 6);
-        setYtResults(videos);
-      } catch {
-        setYtResults([]);
-      } finally {
-        setYtLoading(false);
-      }
-    }, 500);
-    return () => clearTimeout(timer);
-  }, [search, ytApiKey]);
-
   const commandFilter = useCallback(
     (value: string, q: string, keywords?: string[]) => {
       if (!q) return 1;
-      if (value.startsWith("yt-video-")) return 1;
       // Match every word in the query against the combined value + keywords
       // (which include the item's visible label), so multi-word queries like
       // "check for updates" match even though no single token holds the phrase.
@@ -170,12 +136,6 @@ export function CommandPalette({
   const openProject = (thumbnail: ThumbnailItem) => {
     run(() => {
       openTab(thumbnail);
-    });
-  };
-
-  const openYouTubeVideo = (video: YoutubeVideo) => {
-    run(() => {
-      openUrl(`https://www.youtube.com/watch?v=${video.id}`).catch(() => {});
     });
   };
 
@@ -245,7 +205,7 @@ export function CommandPalette({
               autoFocus
               className="h-14 w-full bg-transparent py-3 text-base outline-none placeholder:text-muted-foreground"
               onValueChange={setSearch}
-              placeholder="Search commands, projects, YouTube..."
+              placeholder="Search commands and projects..."
               value={search}
             />
           </div>
@@ -266,21 +226,6 @@ export function CommandPalette({
                 value="go-gallery"
               >
                 Gallery
-              </Item>
-              <Item
-                icon={<TvIcon />}
-                keywords={[
-                  "explore",
-                  "youtube",
-                  "community",
-                  "remix",
-                  "browse",
-                  "videos",
-                ]}
-                onSelect={() => run(() => onPageChange("explore"))}
-                value="go-explore"
-              >
-                Explore YouTube
               </Item>
               <Item
                 icon={<SparklesIcon />}
@@ -549,42 +494,6 @@ export function CommandPalette({
                         {thumbnails.length}
                       </span>
                     </Command.Item>
-                  )}
-                </Group>
-              </>
-            )}
-
-            {/* YouTube */}
-            {ytApiKey && (ytLoading || ytResults.length > 0) && (
-              <>
-                <Separator />
-                <Group heading="YouTube">
-                  {ytLoading ? (
-                    <Command.Item
-                      className="flex cursor-default items-center gap-2 rounded-lg px-2 py-2.5 text-muted-foreground text-sm"
-                      disabled
-                      value="yt-loading"
-                    >
-                      <Loader2Icon className="size-4 animate-spin" />
-                      Searching YouTube...
-                    </Command.Item>
-                  ) : (
-                    ytResults.map((video) => (
-                      <Item
-                        icon={<SearchIcon />}
-                        key={video.id}
-                        keywords={["youtube", "video", "watch"]}
-                        onSelect={() => openYouTubeVideo(video)}
-                        suffix={
-                          <span className="shrink-0 text-muted-foreground text-xs">
-                            {video.channelTitle}
-                          </span>
-                        }
-                        value={`yt-video-${video.id}`}
-                      >
-                        {video.title}
-                      </Item>
-                    ))
                   )}
                 </Group>
               </>

@@ -102,33 +102,19 @@ import {
   resetFailedEmbeddings,
 } from "@/lib/semantic-search";
 import * as sounds from "@/lib/sounds";
-import { getOAuthCredentials } from "@/lib/youtube-oauth";
-import {
-  getYoutubeApiKey,
-  removeYoutubeApiKey,
-  setYoutubeApiKey,
-} from "@/lib/youtube-store";
 import { useAppSettingsStore } from "@/stores/use-app-settings-store";
 import { useGalleryStore } from "@/stores/use-gallery-store";
 import { useLicenseStore } from "@/stores/use-license-store";
-import { useYtOAuthStore } from "@/stores/use-yt-oauth-store";
 
 interface SettingsPageProps {
   onClose: () => void;
 }
 
-type SettingsTab =
-  | "general"
-  | "ai"
-  | "explore"
-  | "storage"
-  | "updates"
-  | "privacy";
+type SettingsTab = "general" | "ai" | "storage" | "updates" | "privacy";
 
 const TABS: { value: SettingsTab; label: string }[] = [
   { value: "general", label: "General" },
   { value: "ai", label: "AI" },
-  { value: "explore", label: "Discovery" },
   { value: "storage", label: "Storage" },
   { value: "updates", label: "Updates" },
   { value: "privacy", label: "Privacy" },
@@ -150,7 +136,6 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
           <div className="mx-auto max-w-2xl">
             {activeTab === "general" && <GeneralSettings />}
             {activeTab === "ai" && <AiSettings />}
-            {activeTab === "explore" && <ExploreSettings />}
             {activeTab === "storage" && (
               <StorageSettings onTransferChange={setIsTransferring} />
             )}
@@ -415,255 +400,6 @@ function GeminiKeySection({ hasKey, onKeyChange }: GeminiKeySectionProps) {
           <ExternalLink className="size-3" />
           Get your key from Google AI Studio
         </button>
-      </div>
-    </div>
-  );
-}
-
-function ExploreSettings() {
-  const [youtubeKey, setYoutubeKey] = useState("");
-  const [hasYoutubeKey, setHasYoutubeKey] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
-
-  const {
-    isConnected,
-    isConnecting,
-    channelName,
-    channelThumbnail,
-    connect,
-    cancel,
-    disconnect,
-    load,
-  } = useYtOAuthStore();
-
-  const [oauthClientId, setOauthClientId] = useState("");
-  const [oauthClientSecret, setOauthClientSecret] = useState("");
-  const [showCancelAuth, setShowCancelAuth] = useState(false);
-
-  useEffect(() => {
-    if (!isConnecting) {
-      setShowCancelAuth(false);
-      return;
-    }
-    const timer = setTimeout(() => setShowCancelAuth(true), 3000);
-    return () => clearTimeout(timer);
-  }, [isConnecting]);
-
-  useEffect(() => {
-    getYoutubeApiKey()
-      .then((key) => {
-        setHasYoutubeKey(!!key);
-        setYoutubeKey("");
-      })
-      .finally(() => setIsLoading(false));
-    getOAuthCredentials().then((creds) => {
-      if (creds) {
-        setOauthClientId(creds.clientId);
-        setOauthClientSecret(creds.clientSecret);
-      }
-    });
-    load();
-  }, [load]);
-
-  const handleSave = useCallback(async () => {
-    if (!youtubeKey.trim()) {
-      sileo.error({ title: "Please enter an API key" });
-      return;
-    }
-    try {
-      await setYoutubeApiKey(youtubeKey.trim());
-      setHasYoutubeKey(true);
-      setYoutubeKey("");
-      sileo.success({ title: "API key saved securely" });
-    } catch {
-      sileo.error({ title: "Failed to save API key" });
-    }
-  }, [youtubeKey]);
-
-  const handleRemove = useCallback(async () => {
-    try {
-      await removeYoutubeApiKey();
-      setHasYoutubeKey(false);
-      sileo.success({ title: "API key removed" });
-    } catch {
-      sileo.error({ title: "Failed to remove API key" });
-    }
-  }, []);
-
-  if (isLoading) {
-    return (
-      <div className="py-8 text-center text-muted-foreground">Loading…</div>
-    );
-  }
-
-  return (
-    <div className="space-y-6">
-      <h2 className="pl-2 font-semibold text-lg">Discovery</h2>
-      <div className="space-y-4">
-        <div className="mb-3 flex items-center justify-between pr-2 pl-2">
-          <p className="font-medium text-muted-foreground text-xs">
-            YouTube Account
-          </p>
-          <Badge variant="destructive">Experimental</Badge>
-        </div>
-        <div>
-          <SettingRow
-            description={
-              isConnected
-                ? "Channel connected."
-                : "Required to upload thumbnails and view your channel analytics."
-            }
-            title="Google OAuth"
-          >
-            {isConnecting ? (
-              <div className="flex flex-col items-end gap-1">
-                <div className="flex items-center gap-2 text-muted-foreground text-sm">
-                  <Loader2 className="size-4 animate-spin" />
-                  Waiting for Google authorization…
-                </div>
-                <button
-                  className={`text-muted-foreground/50 text-xs transition-opacity duration-700 hover:text-muted-foreground ${showCancelAuth ? "opacity-100" : "opacity-0"}`}
-                  onClick={() => {
-                    sounds.click();
-                    cancel();
-                  }}
-                  type="button"
-                >
-                  Cancel
-                </button>
-              </div>
-            ) : isConnected ? (
-              <div className="flex items-center gap-3">
-                {channelThumbnail && (
-                  <img
-                    alt={channelName ?? "Channel"}
-                    className="size-7 rounded-full"
-                    src={channelThumbnail}
-                  />
-                )}
-                {channelName && <span className="text-sm">{channelName}</span>}
-                <Button
-                  onClick={() => {
-                    sounds.click();
-                    disconnect();
-                  }}
-                  size="sm"
-                  variant="destructive"
-                >
-                  Disconnect
-                </Button>
-              </div>
-            ) : (
-              <div className="flex items-center gap-2">
-                <Input
-                  className="w-48"
-                  onChange={(e) => setOauthClientId(e.target.value)}
-                  placeholder="OAuth Client ID"
-                  type="password"
-                  value={oauthClientId}
-                />
-                <Input
-                  className="w-48"
-                  onChange={(e) => setOauthClientSecret(e.target.value)}
-                  placeholder="OAuth Client Secret"
-                  type="password"
-                  value={oauthClientSecret}
-                />
-                <Button
-                  disabled={
-                    !(oauthClientId.trim() && oauthClientSecret.trim()) ||
-                    isConnecting
-                  }
-                  onClick={() => {
-                    sounds.click();
-                    connect(oauthClientId.trim(), oauthClientSecret.trim());
-                  }}
-                  size="sm"
-                >
-                  Connect
-                </Button>
-              </div>
-            )}
-          </SettingRow>
-          {!(isConnected || isConnecting) && (
-            <button
-              className="mt-1.5 inline-flex items-center gap-1 pl-4 text-muted-foreground text-xs hover:text-foreground hover:underline"
-              onClick={() => {
-                sounds.click();
-                openUrl("https://console.cloud.google.com/apis/credentials");
-              }}
-              type="button"
-            >
-              <ExternalLink className="size-3" />
-              Create Desktop app credentials in Google Cloud Console
-            </button>
-          )}
-        </div>
-      </div>
-      <div className="space-y-4">
-        <p className="mb-3 pl-2 font-medium text-muted-foreground text-xs">
-          API Keys
-        </p>
-        <div>
-          <SettingRow
-            description="Required for the Discovery page."
-            title="YouTube"
-          >
-            {hasYoutubeKey ? (
-              <Button
-                onClick={() => {
-                  sounds.delete_();
-                  handleRemove();
-                }}
-                size="sm"
-                variant="destructive"
-              >
-                <Trash2 className="mr-2 size-4" />
-                Remove
-              </Button>
-            ) : (
-              <div className="flex items-center gap-2">
-                <Input
-                  className="w-64"
-                  id="youtube-api-key"
-                  onChange={(e) => setYoutubeKey(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") handleSave();
-                  }}
-                  placeholder="Enter your API key"
-                  type="password"
-                  value={youtubeKey}
-                />
-                {youtubeKey.trim().length > 0 && (
-                  <Button
-                    className="size-8 text-muted-foreground hover:text-foreground"
-                    onClick={() => {
-                      sounds.success();
-                      handleSave();
-                    }}
-                    size="icon"
-                    variant="ghost"
-                  >
-                    <Check className="size-4" />
-                  </Button>
-                )}
-              </div>
-            )}
-          </SettingRow>
-          <button
-            className="mt-1.5 inline-flex items-center gap-1 pl-4 text-muted-foreground text-xs hover:text-foreground hover:underline"
-            onClick={() => {
-              sounds.click();
-              openUrl(
-                "https://console.cloud.google.com/apis/library/youtube.googleapis.com"
-              );
-            }}
-            type="button"
-          >
-            <ExternalLink className="size-3" />
-            Enable YouTube Data API v3 in Google Cloud Console
-          </button>
-        </div>
       </div>
     </div>
   );

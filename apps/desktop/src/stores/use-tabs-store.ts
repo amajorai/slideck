@@ -17,7 +17,6 @@ export type PageId =
   | "trash"
   | "settings"
   | "explore"
-  | "my-channel"
   | "archive";
 
 export interface ProjectTabEntry {

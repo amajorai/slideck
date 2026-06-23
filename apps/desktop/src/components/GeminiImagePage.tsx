@@ -52,12 +52,25 @@ import {
 } from "@/lib/gemini-image";
 import { getGeminiApiKey } from "@/lib/gemini-store";
 import * as sounds from "@/lib/sounds";
-import { thumbnailUrlToDataUrl } from "@/lib/youtube-api";
 import type { Layer } from "@/stores/use-editor-store";
 import { useFolderStore } from "@/stores/use-folder-store";
 import { useGalleryStore } from "@/stores/use-gallery-store";
 
 const GENERATION_COUNTS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
+
+async function imageUrlToDataUrl(url: string): Promise<string> {
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`Failed to fetch image: ${res.status}`);
+  }
+  const blob = await res.blob();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
 
 type EditorInputMode = "none" | "composite" | "layers";
 
@@ -234,7 +247,7 @@ export function GeminiImagePage({
     if (!remixSourceUrl) return;
     let cancelled = false;
     setIsLoadingRemix(true);
-    thumbnailUrlToDataUrl(remixSourceUrl)
+    imageUrlToDataUrl(remixSourceUrl)
       .then((url) => {
         if (!cancelled) {
           setRemixDataUrl(url);

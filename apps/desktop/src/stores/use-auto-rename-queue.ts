@@ -6,7 +6,7 @@ import { useAppSettingsStore } from "./use-app-settings-store";
 import { useGalleryStore } from "./use-gallery-store";
 
 const ACP_RENAME_PROMPT =
-  "Generate a concise, descriptive title for this YouTube thumbnail image. Return ONLY the title text, nothing else. Max 60 characters.";
+  "Generate a concise, descriptive title for this image. Return ONLY the title text, nothing else. Max 60 characters.";
 
 export type AutoRenameStatus = "pending" | "processing" | "done" | "error";
 

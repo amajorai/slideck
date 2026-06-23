@@ -35,7 +35,6 @@ import { ChatPanel } from "@/components/GlobalChat";
 import { NewProjectDialog } from "@/components/gallery/NewProjectDialog";
 import { ImageEditor } from "@/components/ImageEditor";
 import { LicenseActivation } from "@/components/LicenseActivation";
-import { MyChannelPage } from "@/components/MyChannelPage";
 // biome-ignore lint/correctness/noUnusedImports: used in JSX below
 import { OnboardingPage } from "@/components/OnboardingPage";
 import { SettingsPage } from "@/components/SettingsPage";
@@ -72,7 +71,6 @@ export type Page =
   | "trash"
   | "settings"
   | "explore"
-  | "my-channel"
   | "archive";
 
 function UpdateChecker() {
@@ -543,15 +541,6 @@ export default function App() {
               {/* Explore */}
               {page === "explore" && !editorVisible && (
                 <ExplorePage
-                  onClose={() => openPageTab("gallery")}
-                  onRemix={handleRemix}
-                  onSettings={() => openPageTab("settings")}
-                />
-              )}
-
-              {/* My Channel */}
-              {page === "my-channel" && !editorVisible && (
-                <MyChannelPage
                   onClose={() => openPageTab("gallery")}
                   onRemix={handleRemix}
                   onSettings={() => openPageTab("settings")}

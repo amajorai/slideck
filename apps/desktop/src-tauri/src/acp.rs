@@ -113,7 +113,7 @@ pub fn tool_definitions() -> serde_json::Value {
         },
         {
             "name": "slideck_set_canvas_size",
-            "description": "Resize the canvas. Common sizes: 1280x720 (YouTube thumbnail HD), 1920x1080 (Full HD).",
+            "description": "Resize the canvas. Common sizes: 1920x1080 (Full HD), 1280x720 (HD).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -175,7 +175,7 @@ pub fn tool_definitions() -> serde_json::Value {
                 "properties": {
                     "page": {
                         "type": "string",
-                        "enum": ["gallery", "ai-generate", "ai-projects", "trash", "settings", "explore", "my-channel", "archive"]
+                        "enum": ["gallery", "ai-generate", "ai-projects", "trash", "settings", "explore", "archive"]
                     }
                 },
                 "required": ["page"]

@@ -34,7 +34,6 @@ import {
   Settings,
   Sparkles,
   Trash2,
-  Tv2,
   X,
   XSquare,
 } from "lucide-react";
@@ -59,10 +58,9 @@ const PAGE_LABELS: Record<PageId, string> = {
   archive: "Archive",
   settings: "Settings",
   explore: "Discovery",
-  "my-channel": "My Channel",
 };
 
-const EXPERIMENTAL_PAGES = new Set<PageId>(["ai-projects", "my-channel"]);
+const EXPERIMENTAL_PAGES = new Set<PageId>(["ai-projects"]);
 
 const PAGE_ICONS: Record<PageId, React.ReactNode> = {
   gallery: <GalleryHorizontal className="size-3 shrink-0" />,
@@ -72,7 +70,6 @@ const PAGE_ICONS: Record<PageId, React.ReactNode> = {
   archive: <File className="size-3 shrink-0" />,
   settings: <Settings className="size-3 shrink-0" />,
   explore: <Compass className="size-3 shrink-0" />,
-  "my-channel": <Tv2 className="size-3 shrink-0" />,
 };
 
 // Order the "+" menu offers pages in.
@@ -80,7 +77,6 @@ const ADDABLE_PAGES: PageId[] = [
   "gallery",
   "ai-generate",
   "ai-projects",
-  "my-channel",
   "explore",
   "archive",
   "trash",

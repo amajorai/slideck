@@ -15,7 +15,6 @@ import {
   Globe,
   MessageSquare,
   Monitor,
-  PlayCircle,
   Smartphone,
 } from "lucide-react";
 import { useState } from "react";
@@ -30,20 +29,12 @@ export interface NewProjectDialogProps {
 
 const PRESETS = [
   {
-    id: "yt-thumbnail",
-    label: "YouTube Thumbnail",
-    width: 1280,
-    height: 720,
-    icon: PlayCircle,
-    description: "16:9 • 1280×720",
-  },
-  {
-    id: "yt-channel-art",
-    label: "YouTube Channel Art",
-    width: 2560,
-    height: 1440,
-    icon: PlayCircle,
-    description: "16:9 • 2560×1440",
+    id: "presentation",
+    label: "Presentation",
+    width: 1920,
+    height: 1080,
+    icon: Monitor,
+    description: "16:9 • 1920×1080",
   },
   {
     id: "ig-feed",
@@ -92,14 +83,6 @@ const PRESETS = [
     height: 1500,
     icon: BookOpen,
     description: "2:3 • 1000×1500",
-  },
-  {
-    id: "presentation",
-    label: "Presentation",
-    width: 1920,
-    height: 1080,
-    icon: Monitor,
-    description: "16:9 • 1920×1080",
   },
   {
     id: "4k",

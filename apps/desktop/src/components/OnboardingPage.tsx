@@ -25,7 +25,6 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { AiMockup } from "@/components/onboarding/AiMockup";
 import { EditorMockup } from "@/components/onboarding/EditorMockup";
-import { ExploreMockup } from "@/components/onboarding/ExploreMockup";
 import { GalleryMockup } from "@/components/onboarding/GalleryMockup";
 import {
   checkForUpdate,
@@ -35,7 +34,6 @@ import {
 import { getGeminiApiKey, setGeminiApiKey } from "@/lib/gemini-store";
 import { getHfToken, setHfToken } from "@/lib/hf-store";
 import * as sounds from "@/lib/sounds";
-import { getYoutubeApiKey, setYoutubeApiKey } from "@/lib/youtube-store";
 import {
   type AppTheme,
   type BgRemovalProvider,
@@ -472,101 +470,6 @@ function SmartSearchStep() {
           />
         )}
       </div>
-    </div>
-  );
-}
-
-function YoutubeKeyStep() {
-  const [youtubeKey, setYoutubeKeyValue] = useState("");
-  const [hasYoutubeKey, setHasYoutubeKey] = useState(false);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    getYoutubeApiKey()
-      .then((k) => setHasYoutubeKey(!!k))
-      .finally(() => setLoading(false));
-  }, []);
-
-  const save = useCallback(async () => {
-    if (!youtubeKey.trim()) return;
-    await setYoutubeApiKey(youtubeKey.trim());
-    setHasYoutubeKey(true);
-    setYoutubeKeyValue("");
-  }, [youtubeKey]);
-
-  if (loading) {
-    return (
-      <div
-        className="flex w-full flex-col gap-3"
-        style={{ animation: "fade-slide-up 0.38s ease-out 120ms both" }}
-      >
-        <Skeleton className="h-14 w-full" />
-        <Skeleton className="h-4 w-2/3" />
-      </div>
-    );
-  }
-
-  if (hasYoutubeKey) {
-    return (
-      <div
-        className="flex w-full flex-col gap-3"
-        style={{ animation: "fade-slide-up 0.38s ease-out 120ms both" }}
-      >
-        <div className="flex h-14 items-center gap-2 rounded-lg bg-muted/50 px-4 text-green-600 text-sm dark:text-green-400">
-          <Check className="size-4" />
-          YouTube API key saved
-        </div>
-        <p className="text-muted-foreground text-xs">
-          Change it anytime in Settings
-        </p>
-      </div>
-    );
-  }
-
-  return (
-    <div
-      className="flex w-full flex-col gap-3"
-      style={{ animation: "fade-slide-up 0.38s ease-out 120ms both" }}
-    >
-      <div className="flex items-center gap-2">
-        <Input
-          autoFocus
-          className="h-14 flex-1 text-lg"
-          onChange={(e) => setYoutubeKeyValue(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") save();
-          }}
-          placeholder="YouTube API key"
-          type="password"
-          value={youtubeKey}
-        />
-        {youtubeKey.trim() && (
-          <Button
-            className="size-14"
-            onClick={save}
-            size="icon"
-            variant="ghost"
-          >
-            <Check className="size-4" />
-          </Button>
-        )}
-      </div>
-      <p className="text-muted-foreground text-xs">
-        Free from Google Cloud Console.{" "}
-        <button
-          className="inline-flex items-center gap-0.5 text-foreground hover:underline"
-          onClick={() => {
-            sounds.click();
-            openUrl(
-              "https://console.cloud.google.com/apis/library/youtube.googleapis.com"
-            );
-          }}
-          type="button"
-        >
-          Get your key
-          <ExternalLink className="ml-0.5 size-3" />
-        </button>
-      </p>
     </div>
   );
 }
@@ -1013,12 +916,6 @@ const STEPS = [
       "Generate images, remove backgrounds, remix ideas. Your creativity, amplified",
   },
   {
-    id: "explore",
-    title: "Find what inspires you",
-    subtitle:
-      "Browse YouTube for creative fuel. Extract frames and make them yours",
-  },
-  {
     id: "gemini",
     title: "Supercharge with AI",
     subtitle:
@@ -1029,12 +926,6 @@ const STEPS = [
     title: "Find work by how it looks",
     subtitle:
       "Search your projects visually, right on your device. No account, no cloud",
-  },
-  {
-    id: "youtube",
-    title: "Enable Discovery",
-    subtitle:
-      "Explore real thumbnails on YouTube for inspiration or ask AI to remix them directly",
   },
   {
     id: "bgremoval",
@@ -1146,15 +1037,11 @@ export function OnboardingPage({ onComplete }: OnboardingPageProps) {
   const isStartupStep = step.id === "startup";
   const isGeminiStep = step.id === "gemini";
   const isSmartSearchStep = step.id === "smartsearch";
-  const isYoutubeStep = step.id === "youtube";
   const isBgRemovalStep = step.id === "bgremoval";
   const isPrivacyStep = step.id === "privacy";
   const isFeedbackStep = step.id === "feedback";
   const hasMockup =
-    step.id === "gallery" ||
-    step.id === "editor" ||
-    step.id === "ai" ||
-    step.id === "explore";
+    step.id === "gallery" || step.id === "editor" || step.id === "ai";
 
   const go = (dir: "forward" | "backward", nextIndex: number) => {
     setAnimDir(dir);
@@ -1240,7 +1127,6 @@ export function OnboardingPage({ onComplete }: OnboardingPageProps) {
                   {step.id === "gallery" && <GalleryMockup />}
                   {step.id === "editor" && <EditorMockup />}
                   {step.id === "ai" && <AiMockup />}
-                  {step.id === "explore" && <ExploreMockup />}
                 </div>
               )}
 
@@ -1248,7 +1134,6 @@ export function OnboardingPage({ onComplete }: OnboardingPageProps) {
               {isStartupStep && <StartupStep />}
               {isGeminiStep && <GeminiKeyStep />}
               {isSmartSearchStep && <SmartSearchStep />}
-              {isYoutubeStep && <YoutubeKeyStep />}
               {isBgRemovalStep && <BgRemovalStep />}
               {isPrivacyStep && <PrivacyStep />}
               {isFeedbackStep && <FeedbackStep />}
