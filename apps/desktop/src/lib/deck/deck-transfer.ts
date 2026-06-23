@@ -49,6 +49,51 @@ const TSX_EXT = ".tsx";
 /** Strips an extra wrapping top-level folder from a zipped deck directory. */
 const WRAPPER_DIR_RE = /^[^/]+\/(?=(deck\.json|slides\/|assets\/))/;
 
+/** Splits a relative path on either separator into segments. */
+const PATH_SEP_RE = /[/\\]+/;
+/** Matches a Windows drive-letter prefix (e.g. "C:"). */
+const DRIVE_PREFIX_RE = /^[a-zA-Z]:/;
+
+/**
+ * Guard against Zip Slip / path traversal. Asset paths and slide ids come from
+ * untrusted ZIP entries or arbitrary folders, so a crafted entry like
+ * "../../evil" or "/etc/x" could otherwise escape the deck's assets directory
+ * when joined. Returns a safe relative path (forward-slash separated) or null
+ * if the path is absolute, drive-qualified, empty, or contains a ".." segment.
+ */
+function safeRelativePath(rawPath: string): string | null {
+  if (!rawPath || DRIVE_PREFIX_RE.test(rawPath)) {
+    return null;
+  }
+  const segments = rawPath.split(PATH_SEP_RE).filter((s) => s.length > 0);
+  if (segments.length === 0) {
+    return null;
+  }
+  for (const segment of segments) {
+    if (segment === "..") {
+      return null;
+    }
+  }
+  // Leading separator (absolute) yields an empty first segment, already filtered
+  // out above; rejoin with forward slashes for a normalized relative path.
+  return segments.join("/");
+}
+
+/**
+ * A slide id becomes the basename of slides/{id}.tsx, so it must be a single
+ * safe path segment. Reject ids with separators, traversal, or drive prefixes
+ * so a crafted entry cannot write a tsx file outside the deck's slides dir.
+ */
+function safeSlideId(rawId: string): string | null {
+  if (!rawId || rawId === "." || rawId === "..") {
+    return null;
+  }
+  if (PATH_SEP_RE.test(rawId) || DRIVE_PREFIX_RE.test(rawId)) {
+    return null;
+  }
+  return rawId;
+}
+
 interface ParsedDeckFiles {
   manifest: DeckManifest | null;
   /** slideId -> tsx source */
@@ -191,13 +236,16 @@ export async function importDeckFromZipBytes(
       normalized.startsWith(SLIDES_PREFIX) &&
       normalized.endsWith(TSX_EXT)
     ) {
-      const slideId = normalized.slice(
+      const rawId = normalized.slice(
         SLIDES_PREFIX.length,
         normalized.length - TSX_EXT.length
       );
-      parsed.slides.set(slideId, decodeText(await file.async("uint8array")));
+      const slideId = safeSlideId(rawId);
+      if (slideId) {
+        parsed.slides.set(slideId, decodeText(await file.async("uint8array")));
+      }
     } else if (normalized.startsWith(ASSETS_PREFIX)) {
-      const rel = normalized.slice(ASSETS_PREFIX.length);
+      const rel = safeRelativePath(normalized.slice(ASSETS_PREFIX.length));
       if (rel) {
         parsed.assets.set(rel, await file.async("uint8array"));
       }
@@ -239,16 +287,17 @@ async function handleFolderEntry(
   if (rel === MANIFEST_NAME) {
     parsed.manifest = parseManifestBytes(await readFile(fullPath));
   } else if (rel.startsWith(SLIDES_PREFIX) && rel.endsWith(TSX_EXT)) {
-    const slideId = rel.slice(
-      SLIDES_PREFIX.length,
-      rel.length - TSX_EXT.length
+    const slideId = safeSlideId(
+      rel.slice(SLIDES_PREFIX.length, rel.length - TSX_EXT.length)
     );
-    parsed.slides.set(slideId, decodeText(await readFile(fullPath)));
+    if (slideId) {
+      parsed.slides.set(slideId, decodeText(await readFile(fullPath)));
+    }
   } else if (rel.startsWith(ASSETS_PREFIX)) {
-    parsed.assets.set(
-      rel.slice(ASSETS_PREFIX.length),
-      await readFile(fullPath)
-    );
+    const assetRel = safeRelativePath(rel.slice(ASSETS_PREFIX.length));
+    if (assetRel) {
+      parsed.assets.set(assetRel, await readFile(fullPath));
+    }
   }
 }
 
@@ -274,8 +323,12 @@ export async function importDeckFromFolder(
     for (const entry of entries) {
       if (entry.isFile && entry.name.endsWith(TSX_EXT)) {
         const full = await join(folderPath, entry.name);
-        const slideId = entry.name.slice(0, entry.name.length - TSX_EXT.length);
-        parsed.slides.set(slideId, decodeText(await readFile(full)));
+        const slideId = safeSlideId(
+          entry.name.slice(0, entry.name.length - TSX_EXT.length)
+        );
+        if (slideId) {
+          parsed.slides.set(slideId, decodeText(await readFile(full)));
+        }
       }
     }
   }
