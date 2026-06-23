@@ -24,13 +24,24 @@ const THUMBNAILS_DIR = "thumbnails";
 const THUMBNAIL_MIME = "image/webp";
 
 /**
- * Manifest migrations keyed by source version. Empty at v1 (no prior shape to
- * upgrade); migrate() still runs to stamp a missing schemaVersion to current.
+ * v1 -> v2: per-slide speaker `notes` became part of the manifest. Old manifests
+ * have no notes; absent notes mean "no notes", so the upgrade only stamps the
+ * version and leaves slide entries untouched (notes stay undefined).
+ */
+function migrateV1ToV2(data: Record<string, unknown>): Record<string, unknown> {
+  return { ...data, schemaVersion: 2 };
+}
+
+/**
+ * Manifest migrations keyed by source version. migrate() runs these in sequence
+ * on load and stamps a missing schemaVersion to current.
  *
  * Exported so the import/export path (deck-transfer.ts) shares ONE map with the
  * load path, per the data-versioning contract — read and write can't drift.
  */
-export const manifestMigrations = {} as const;
+export const manifestMigrations = {
+  1: migrateV1ToV2,
+} as const;
 
 async function getDecksBaseDir(): Promise<string> {
   const appData = await appDataDir();
@@ -139,7 +150,12 @@ export async function loadDeck(id: string): Promise<Deck | null> {
         const bytes = await readFile(path);
         source = new TextDecoder().decode(bytes);
       }
-      slides.push({ id: entry.id, title: entry.title, source });
+      slides.push({
+        id: entry.id,
+        title: entry.title,
+        notes: entry.notes,
+        source,
+      });
     }
 
     return {
@@ -169,7 +185,11 @@ export async function saveDeck(deck: Deck): Promise<void> {
     schemaVersion: DECK_SCHEMA_VERSION,
     title: deck.title,
     theme: deck.theme,
-    slides: deck.slides.map((s) => ({ id: s.id, title: s.title })),
+    slides: deck.slides.map((s) => ({
+      id: s.id,
+      title: s.title,
+      notes: s.notes,
+    })),
   };
   await writeManifest(deck.id, manifest);
 

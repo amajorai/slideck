@@ -11,8 +11,15 @@
  * manifest. Array order in `slides` IS the presentation order.
  */
 
-/** Current manifest schema version. Bump + add a migration on any change. */
-export const DECK_SCHEMA_VERSION = 1;
+/**
+ * Current manifest schema version.
+ *
+ * v1 -> v2: added optional per-slide `notes` (speaker notes). Absent notes mean
+ * "no notes", so the addition is behavior-neutral for old manifests.
+ *
+ * Bump + add a migration on any change.
+ */
+export const DECK_SCHEMA_VERSION = 2;
 
 /**
  * One slide's metadata as stored in the manifest. The actual component source
@@ -23,6 +30,11 @@ export interface SlideManifestEntry {
   id: string;
   /** Optional human-friendly title shown in the deck outline. */
   title?: string;
+  /**
+   * Optional speaker notes for this slide (added in schema v2). Not rendered in
+   * the presented slide; absent means no notes.
+   */
+  notes?: string;
 }
 
 /**
@@ -48,6 +60,8 @@ export interface Slide {
   title?: string;
   /** TSX source code that default-exports the slide component. */
   source: string;
+  /** Optional speaker notes for this slide (schema v2). Absent means none. */
+  notes?: string;
 }
 
 /**

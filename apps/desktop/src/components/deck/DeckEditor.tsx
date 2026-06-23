@@ -9,6 +9,7 @@ import {
   saveDeck,
   saveSlideThumbnail,
 } from "@/lib/deck/deck-storage";
+import { listDeckThemes } from "@/lib/deck/deck-theme";
 import { pngDataUrlToWebpBytes } from "@/lib/deck/slide-thumbnail";
 import type { Deck, Slide } from "@/lib/deck/types";
 import { logger } from "@/lib/logger";
@@ -246,6 +247,33 @@ export function DeckEditor({ deckId, name }: DeckEditorProps) {
     [applyDeck, scheduleSave, selectedId]
   );
 
+  const handleNotesChange = useCallback(
+    (value: string) => {
+      if (!(deckRef.current && selectedId)) {
+        return;
+      }
+      const slides = deckRef.current.slides.map((s) =>
+        s.id === selectedId ? { ...s, notes: value } : s
+      );
+      const next: Deck = { ...deckRef.current, slides };
+      applyDeck(next);
+      scheduleSave();
+    },
+    [applyDeck, scheduleSave, selectedId]
+  );
+
+  const handleThemeChange = useCallback(
+    (theme: string) => {
+      if (!deckRef.current) {
+        return;
+      }
+      const next: Deck = { ...deckRef.current, theme };
+      applyDeck(next);
+      void persist(next);
+    },
+    [applyDeck, persist]
+  );
+
   if (isLoading || !deck) {
     return (
       <div className="flex h-full w-full items-center justify-center bg-background">
@@ -268,35 +296,43 @@ export function DeckEditor({ deckId, name }: DeckEditorProps) {
         slides={deck.slides}
       />
       <div className="flex min-w-0 flex-1 flex-col">
+        <DeckThemeBar onThemeChange={handleThemeChange} theme={deck.theme} />
         {selectedSlide ? (
-          <div className="flex min-h-0 flex-1">
-            <div className="min-w-0 flex-1 border-border border-r">
-              <Editor
-                defaultLanguage="typescript"
-                language="typescript"
-                onChange={handleCodeChange}
-                options={{
-                  minimap: { enabled: false },
-                  fontSize: 13,
-                  scrollBeyondLastLine: false,
-                  automaticLayout: true,
-                  tabSize: 2,
-                }}
-                path={`${deck.id}/${selectedSlide.id}.tsx`}
-                theme="vs-dark"
-                value={selectedSlide.source}
-              />
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div className="flex min-h-0 flex-1">
+              <div className="min-w-0 flex-1 border-border border-r">
+                <Editor
+                  defaultLanguage="typescript"
+                  language="typescript"
+                  onChange={handleCodeChange}
+                  options={{
+                    minimap: { enabled: false },
+                    fontSize: 13,
+                    scrollBeyondLastLine: false,
+                    automaticLayout: true,
+                    tabSize: 2,
+                  }}
+                  path={`${deck.id}/${selectedSlide.id}.tsx`}
+                  theme="vs-dark"
+                  value={selectedSlide.source}
+                />
+              </div>
+              <div className="min-w-0 flex-1 bg-background">
+                <SlideRuntime
+                  captureThumbnail
+                  code={selectedSlide.source}
+                  key={selectedSlide.id}
+                  onThumbnail={handleThumbnail}
+                  slideId={selectedSlide.id}
+                  source="tsx"
+                  themeId={deck.theme}
+                />
+              </div>
             </div>
-            <div className="min-w-0 flex-1 bg-background">
-              <SlideRuntime
-                captureThumbnail
-                code={selectedSlide.source}
-                key={selectedSlide.id}
-                onThumbnail={handleThumbnail}
-                slideId={selectedSlide.id}
-                source="tsx"
-              />
-            </div>
+            <SpeakerNotes
+              notes={selectedSlide.notes ?? ""}
+              onNotesChange={handleNotesChange}
+            />
           </div>
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-3 text-muted-foreground">
@@ -394,6 +430,68 @@ function SlideList({
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+interface DeckThemeBarProps {
+  theme: string;
+  onThemeChange: (theme: string) => void;
+}
+
+/**
+ * Deck-level theme picker. Selecting a theme updates `deck.theme`, which is
+ * persisted and threaded into every slide's SlideRuntime preview so the chosen
+ * theme applies across the whole deck.
+ */
+function DeckThemeBar({ theme, onThemeChange }: DeckThemeBarProps) {
+  const themes = listDeckThemes();
+  return (
+    <div className="flex items-center gap-2 border-border border-b bg-muted/30 px-3 py-2">
+      <label className="text-muted-foreground text-xs" htmlFor="deck-theme">
+        Theme
+      </label>
+      <select
+        className="rounded-md border border-border bg-background px-2 py-1 text-sm"
+        id="deck-theme"
+        onChange={(e) => onThemeChange(e.target.value)}
+        value={theme}
+      >
+        {themes.map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+interface SpeakerNotesProps {
+  notes: string;
+  onNotesChange: (notes: string) => void;
+}
+
+/**
+ * Per-slide speaker notes editor for the selected slide. Notes are stored in the
+ * deck manifest (schema v2) and are not rendered in the presented slide.
+ */
+function SpeakerNotes({ notes, onNotesChange }: SpeakerNotesProps) {
+  return (
+    <div className="flex h-32 shrink-0 flex-col border-border border-t bg-muted/20">
+      <label
+        className="px-3 pt-2 font-medium text-muted-foreground text-xs"
+        htmlFor="speaker-notes"
+      >
+        Speaker notes
+      </label>
+      <textarea
+        className="min-h-0 flex-1 resize-none bg-transparent px-3 py-2 text-sm outline-none"
+        id="speaker-notes"
+        onChange={(e) => onNotesChange(e.target.value)}
+        placeholder="Notes for this slide (visible to the presenter only)..."
+        value={notes}
+      />
     </div>
   );
 }

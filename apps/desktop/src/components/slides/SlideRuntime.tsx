@@ -4,6 +4,11 @@ import {
   useSandpack,
 } from "@codesandbox/sandpack-react";
 import { useEffect, useMemo, useState } from "react";
+import {
+  buildThemeCss,
+  MASTER_LAYOUT_SOURCE,
+  resolveDeckTheme,
+} from "@/lib/deck/deck-theme";
 
 /**
  * The Sandpack bundler is, by default, a remote iframe served from CodeSandbox
@@ -21,6 +26,8 @@ import { useEffect, useMemo, useState } from "react";
 const TSX_ENTRY = "/App.tsx";
 const HTML_ENTRY = "/index.html";
 const CAPTURE_INDEX_ENTRY = "/index.tsx";
+const STYLES_ENTRY = "/styles.css";
+const MASTER_ENTRY = "/DeckMaster.tsx";
 
 /**
  * Tag identifying our slide-thumbnail dataURL messages so they are never
@@ -34,15 +41,41 @@ const THUMBNAIL_MESSAGE_TYPE = "slideck:slide-thumbnail";
  */
 const HTML_TO_IMAGE_VERSION = "1.11.11";
 
+interface EntryOptions {
+  /** When true, append the html-to-image capture tail. */
+  capture: boolean;
+  /** The slide id embedded in the capture postMessage. */
+  slideId: string;
+  /**
+   * When true, wrap the slide in the injected DeckMaster layout so the deck
+   * theme + master frame apply. The themed `styles.css` is always imported by
+   * this entry, so the `:root` CSS variables are available either way.
+   */
+  withMaster: boolean;
+}
+
 /**
  * Custom entry that replaces the react-ts template's /index.tsx. It mounts the
- * slide's default export exactly like the stock entry, then (after paint)
+ * slide's default export — optionally wrapped in the themed DeckMaster layout —
+ * exactly like the stock entry, then (when capture is enabled, after paint)
  * rasterises #root with html-to-image and postMessages the dataURL up to the
  * host (window.top), tagged so the host can pick it out. Capture runs inside the
  * sandbox because the preview iframe is cross-origin: the host cannot read the
  * iframe DOM directly.
+ *
+ * Used whenever capture OR a deck theme is active. Non-themed, non-capturing
+ * callers (e.g. the demo) never get this entry, so their render stays identical
+ * to the stock template.
  */
-function buildCaptureIndexSource(slideId: string): string {
+function buildEntrySource(options: EntryOptions): string {
+  const masterImport = options.withMaster
+    ? 'import DeckMaster from "./DeckMaster";\n'
+    : "";
+  const tree = options.withMaster
+    ? "<DeckMaster><App /></DeckMaster>"
+    : "<App />";
+  const captureTail = options.capture ? buildCaptureTail(options.slideId) : "";
+
   // html-to-image is imported DYNAMICALLY inside captureThumbnail (never at the
   // module top level) so that a failure to resolve/install it can never throw
   // before App mounts. The slide still renders; capture simply no-ops. The
@@ -52,16 +85,24 @@ function buildCaptureIndexSource(slideId: string): string {
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 import App from "./App";
-
-const SLIDE_ID = ${JSON.stringify(slideId)};
-
+${masterImport}
 const container = document.getElementById("root");
 const root = createRoot(container);
 root.render(
   <StrictMode>
-    <App />
+    ${tree}
   </StrictMode>
 );
+${captureTail}`;
+}
+
+/**
+ * The capture tail: rasterises #root and postMessages the dataURL to the host.
+ * Split out so it is appended only when capture is enabled.
+ */
+function buildCaptureTail(slideId: string): string {
+  return `
+const SLIDE_ID = ${JSON.stringify(slideId)};
 
 function captureThumbnail() {
   const target = document.getElementById("root");
@@ -117,6 +158,14 @@ export interface SlideRuntimeProps {
   bundlerURL?: string;
   /** Optional className applied to the outer container. */
   className?: string;
+  /**
+   * Opt-in deck theme id (e.g. "default", "light"). When set on a tsx slide,
+   * the runtime injects the theme's CSS variables and wraps the slide in the
+   * shared DeckMaster layout, so the deck-level theme applies uniformly. Absent
+   * (or for html slides) leaves the render unthemed and byte-identical to the
+   * stock template, keeping the prop additive.
+   */
+  themeId?: string;
   /**
    * Opt-in: capture a preview thumbnail of the rendered slide. Only supported
    * for tsx sources (html slides render via the static template, which has no
@@ -278,6 +327,7 @@ export function SlideRuntime({
   dependencies,
   bundlerURL,
   className,
+  themeId,
   captureThumbnail,
   slideId,
   onThumbnail,
@@ -286,6 +336,8 @@ export function SlideRuntime({
   // Capture only works for tsx slides: it injects a custom module entry, which
   // the static (html) template does not have.
   const captureEnabled = Boolean(captureThumbnail) && !isHtml;
+  // Theming/master layout also only apply to tsx slides (same reason).
+  const themeEnabled = themeId !== undefined && !isHtml;
 
   // The `files` object is the controlled source of truth. SandpackProvider
   // re-derives its state (and re-bundles, hot-reloading the preview) whenever
@@ -297,16 +349,29 @@ export function SlideRuntime({
       return buildHtmlFiles(code, extraAssets);
     }
     const tsxFiles = buildTsxFiles(code, extraAssets);
-    // Override the template entry with a capture-aware one. The override is the
-    // only difference from the stock entry, so non-capture renders are
-    // unaffected.
-    return captureEnabled
-      ? {
-          ...tsxFiles,
-          [CAPTURE_INDEX_ENTRY]: buildCaptureIndexSource(slideId ?? ""),
-        }
-      : tsxFiles;
-  }, [code, isHtml, assets, captureEnabled, slideId]);
+    // Without capture or theming, the stock template entry is used unchanged so
+    // existing callers render byte-identically.
+    if (!(captureEnabled || themeEnabled)) {
+      return tsxFiles;
+    }
+    // Override the template entry with our own. When theming, also inject the
+    // themed styles.css and the DeckMaster layout so the deck theme + master
+    // frame apply uniformly inside the iframe.
+    const withEntry: Record<string, string> = {
+      ...tsxFiles,
+      [CAPTURE_INDEX_ENTRY]: buildEntrySource({
+        capture: captureEnabled,
+        slideId: slideId ?? "",
+        withMaster: themeEnabled,
+      }),
+    };
+    if (themeEnabled) {
+      const theme = resolveDeckTheme(themeId);
+      withEntry[STYLES_ENTRY] = buildThemeCss(theme);
+      withEntry[MASTER_ENTRY] = MASTER_LAYOUT_SOURCE;
+    }
+    return withEntry;
+  }, [code, isHtml, assets, captureEnabled, themeEnabled, themeId, slideId]);
 
   // Merge the in-sandbox html-to-image dependency only when capturing.
   const customSetup = useMemo(() => {

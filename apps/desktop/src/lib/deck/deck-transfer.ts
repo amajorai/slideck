@@ -147,7 +147,12 @@ function buildDeckFromFiles(
       continue;
     }
     seen.add(entry.id);
-    ordered.push({ id: entry.id, title: entry.title, source });
+    ordered.push({
+      id: entry.id,
+      title: entry.title,
+      notes: entry.notes,
+      source,
+    });
   }
   // Append loose slides present on disk but missing from the manifest.
   for (const [slideId, source] of parsed.slides) {
@@ -383,7 +388,11 @@ export async function exportDeckToZipBytes(
     schemaVersion: DECK_SCHEMA_VERSION,
     title: deck.title,
     theme: deck.theme,
-    slides: deck.slides.map((s) => ({ id: s.id, title: s.title })),
+    slides: deck.slides.map((s) => ({
+      id: s.id,
+      title: s.title,
+      notes: s.notes,
+    })),
   };
   zip.file(MANIFEST_NAME, JSON.stringify(manifest, null, 2));
 

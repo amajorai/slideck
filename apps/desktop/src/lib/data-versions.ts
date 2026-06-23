@@ -8,7 +8,7 @@ export const DATA_SCHEMA_VERSIONS = {
   recovery: 1,
   revisions: 1,
   aiProjects: 1,
-  decks: 1,
+  decks: 2,
   // Note: per-slide preview thumbnails live at
   // decks/{id}/thumbnails/{slideId}.webp. They are a REGENERABLE binary cache
   // derived from the already-versioned deck.json + slide source, so they carry
