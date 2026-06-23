@@ -17,6 +17,7 @@
     "@axiomhq/js": "^1.6.1",
     "@axiomhq/logging": "^0.2.1",
     "@base-ui/react": "^1.5.0",
+    "@codesandbox/sandpack-react": "^2.20.0",
     "@diceui/tags-input": "^0.7.2",
     "@ffmpeg/ffmpeg": "^0.12.15",
     "@ffmpeg/util": "^0.12.2",
