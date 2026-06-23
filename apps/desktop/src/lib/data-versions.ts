@@ -8,6 +8,7 @@ export const DATA_SCHEMA_VERSIONS = {
   recovery: 1,
   revisions: 1,
   aiProjects: 1,
+  decks: 1,
 } as const;
 
 export type DataSchemaKey = keyof typeof DATA_SCHEMA_VERSIONS;
@@ -22,6 +23,7 @@ export const APP_DATA_DIRS = [
   "revisions",
   "recovery",
   "ai-projects",
+  "decks",
 ] as const;
 
 /**
