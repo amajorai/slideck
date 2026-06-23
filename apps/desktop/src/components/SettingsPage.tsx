@@ -2060,7 +2060,7 @@ function StorageSettings({
 
   const handleExport = useCallback(async () => {
     const savePath = await saveDialog({
-      defaultPath: `backstage-backup-${new Date().toISOString().split("T")[0]}.zip`,
+      defaultPath: `slideck-backup-${new Date().toISOString().split("T")[0]}.zip`,
       filters: [{ name: "ZIP Archive", extensions: ["zip"] }],
     });
     if (!savePath) return;
@@ -3052,10 +3052,10 @@ function McpServerSettings() {
   const claudeConfig = JSON.stringify(
     {
       mcpServers: {
-        backstage: {
+        slideck: {
           command: "node",
-          args: ["/path/to/backstage-mcp/dist/index.js"],
-          env: { BACKSTAGE_API_URL: `http://localhost:${mcpPort}` },
+          args: ["/path/to/slideck-mcp/dist/index.js"],
+          env: { SLIDECK_API_URL: `http://localhost:${mcpPort}` },
         },
       },
     },

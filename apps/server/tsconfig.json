@@ -1,5 +1,5 @@
 {
-  "extends": "@backstage/config/tsconfig.base.json",
+  "extends": "@slideck/config/tsconfig.base.json",
   "compilerOptions": {
     "composite": true,
     "outDir": "dist",

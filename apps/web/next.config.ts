@@ -1,4 +1,4 @@
-import "@backstage/env/web";
+import "@slideck/env/web";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {

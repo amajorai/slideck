@@ -32,17 +32,17 @@ fn generate_call_id() -> String {
 pub fn tool_definitions() -> serde_json::Value {
     serde_json::json!([
         {
-            "name": "backstage_get_projects",
+            "name": "slideck_get_projects",
             "description": "List all thumbnail projects in the gallery. Returns id, name, dimensions, and timestamps.",
             "inputSchema": { "type": "object", "properties": {}, "required": [] }
         },
         {
-            "name": "backstage_get_editor_state",
+            "name": "slideck_get_editor_state",
             "description": "Get the current editor state: canvas dimensions, all layers with their properties, and active layer IDs.",
             "inputSchema": { "type": "object", "properties": {}, "required": [] }
         },
         {
-            "name": "backstage_add_text_layer",
+            "name": "slideck_add_text_layer",
             "description": "Add a text layer to the current canvas.",
             "inputSchema": {
                 "type": "object",
@@ -60,7 +60,7 @@ pub fn tool_definitions() -> serde_json::Value {
             }
         },
         {
-            "name": "backstage_add_shape_layer",
+            "name": "slideck_add_shape_layer",
             "description": "Add a shape layer (rectangle, ellipse, polygon, or star) to the canvas.",
             "inputSchema": {
                 "type": "object",
@@ -78,7 +78,7 @@ pub fn tool_definitions() -> serde_json::Value {
             }
         },
         {
-            "name": "backstage_update_layer",
+            "name": "slideck_update_layer",
             "description": "Update properties of a layer by its ID. For text layers: text, fontSize, fontFamily, fill, fontStyle, align. For shape layers: fill, stroke, strokeWidth, width, height. Common to all: x, y, rotation, opacity, visible, name.",
             "inputSchema": {
                 "type": "object",
@@ -90,7 +90,7 @@ pub fn tool_definitions() -> serde_json::Value {
             }
         },
         {
-            "name": "backstage_remove_layer",
+            "name": "slideck_remove_layer",
             "description": "Remove a layer from the canvas by its ID.",
             "inputSchema": {
                 "type": "object",
@@ -101,7 +101,7 @@ pub fn tool_definitions() -> serde_json::Value {
             }
         },
         {
-            "name": "backstage_select_layers",
+            "name": "slideck_select_layers",
             "description": "Select one or more layers by their IDs to bring them into focus in the properties panel.",
             "inputSchema": {
                 "type": "object",
@@ -112,7 +112,7 @@ pub fn tool_definitions() -> serde_json::Value {
             }
         },
         {
-            "name": "backstage_set_canvas_size",
+            "name": "slideck_set_canvas_size",
             "description": "Resize the canvas. Common sizes: 1280x720 (YouTube thumbnail HD), 1920x1080 (Full HD).",
             "inputSchema": {
                 "type": "object",
@@ -124,7 +124,7 @@ pub fn tool_definitions() -> serde_json::Value {
             }
         },
         {
-            "name": "backstage_open_project",
+            "name": "slideck_open_project",
             "description": "Open a project in the editor by its ID.",
             "inputSchema": {
                 "type": "object",
@@ -135,17 +135,17 @@ pub fn tool_definitions() -> serde_json::Value {
             }
         },
         {
-            "name": "backstage_undo",
+            "name": "slideck_undo",
             "description": "Undo the last editor action.",
             "inputSchema": { "type": "object", "properties": {}, "required": [] }
         },
         {
-            "name": "backstage_redo",
+            "name": "slideck_redo",
             "description": "Redo a previously undone editor action.",
             "inputSchema": { "type": "object", "properties": {}, "required": [] }
         },
         {
-            "name": "backstage_move_layer",
+            "name": "slideck_move_layer",
             "description": "Move a layer up or down in z-order (stacking order).",
             "inputSchema": {
                 "type": "object",
@@ -157,7 +157,7 @@ pub fn tool_definitions() -> serde_json::Value {
             }
         },
         {
-            "name": "backstage_duplicate_layer",
+            "name": "slideck_duplicate_layer",
             "description": "Create a copy of an existing layer.",
             "inputSchema": {
                 "type": "object",
@@ -168,7 +168,7 @@ pub fn tool_definitions() -> serde_json::Value {
             }
         },
         {
-            "name": "backstage_navigate",
+            "name": "slideck_navigate",
             "description": "Navigate to a different page in the app.",
             "inputSchema": {
                 "type": "object",
@@ -182,12 +182,12 @@ pub fn tool_definitions() -> serde_json::Value {
             }
         },
         {
-            "name": "backstage_save_project",
+            "name": "slideck_save_project",
             "description": "Save the currently active project to disk, updating its preview thumbnail.",
             "inputSchema": { "type": "object", "properties": {}, "required": [] }
         },
         {
-            "name": "backstage_create_project",
+            "name": "slideck_create_project",
             "description": "Create a new blank project with the given name and optional canvas dimensions, then open it in the editor.",
             "inputSchema": {
                 "type": "object",
@@ -200,12 +200,12 @@ pub fn tool_definitions() -> serde_json::Value {
             }
         },
         {
-            "name": "backstage_export_canvas",
+            "name": "slideck_export_canvas",
             "description": "Render the current canvas to a PNG image and return it as a base64-encoded string.",
             "inputSchema": { "type": "object", "properties": {}, "required": [] }
         },
         {
-            "name": "backstage_set_background_color",
+            "name": "slideck_set_background_color",
             "description": "Set the canvas background color. Finds the bottom-most shape layer and updates its fill, or creates a new full-canvas rectangle if none exists.",
             "inputSchema": {
                 "type": "object",
@@ -216,7 +216,7 @@ pub fn tool_definitions() -> serde_json::Value {
             }
         },
         {
-            "name": "backstage_get_active_project",
+            "name": "slideck_get_active_project",
             "description": "Get metadata about the currently open project: id, name, and canvas dimensions. Returns null if no project is open.",
             "inputSchema": { "type": "object", "properties": {}, "required": [] }
         }
@@ -501,7 +501,7 @@ fn execute_acp_session(
         .unwrap_or_default();
     let mcp_servers = if supports_http_mcp {
         serde_json::json!([{
-            "name": "backstage",
+            "name": "slideck",
             "type": "http",
             "url": format!("http://127.0.0.1:{bridge_port}/mcp"),
             "headers": []
@@ -717,7 +717,7 @@ fn execute_acp_session(
 }
 
 fn bridge_port(app: &AppHandle) -> u16 {
-    std::env::var("BACKSTAGE_HTTP_PORT")
+    std::env::var("SLIDECK_HTTP_PORT")
         .ok()
         .and_then(|v| v.parse().ok())
         .or_else(|| {

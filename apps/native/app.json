@@ -1,13 +1,13 @@
 {
   "expo": {
-    "scheme": "backstage",
+    "scheme": "slideck",
     "userInterfaceStyle": "automatic",
     "orientation": "default",
     "web": {
       "bundler": "metro"
     },
-    "name": "Backstage",
-    "slug": "backstage",
+    "name": "Slideck",
+    "slug": "slideck",
     "plugins": ["expo-font"],
     "experiments": {
       "typedRoutes": true,

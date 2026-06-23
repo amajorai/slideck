@@ -1,5 +1,5 @@
 {
-  "name": "@backstage/env",
+  "name": "@slideck/env",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -17,6 +17,6 @@
   "devDependencies": {
     "typescript": "^5",
     "@types/bun": "catalog:",
-    "@backstage/config": "workspace:*"
+    "@slideck/config": "workspace:*"
   }
 }

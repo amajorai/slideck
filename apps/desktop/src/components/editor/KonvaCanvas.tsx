@@ -605,7 +605,7 @@ export function KonvaCanvas({
         state.clipboard != null && state.clipboard.length > 0;
       if (!hasLayerClipboard) {
         try {
-          const stored = localStorage.getItem("backstage:clipboard:v1");
+          const stored = localStorage.getItem("slideck:clipboard:v1");
           hasLayerClipboard = !!(
             stored && (JSON.parse(stored) as unknown[])?.length > 0
           );
