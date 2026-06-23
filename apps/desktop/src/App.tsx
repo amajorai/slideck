@@ -32,6 +32,7 @@ import { TabBar } from "@/components/editor/TabBar";
 import { FolderColorPicker } from "@/components/FolderColorPicker";
 import { GeminiImagePage } from "@/components/GeminiImagePage";
 import { ChatPanel } from "@/components/GlobalChat";
+import { GenerateDeckDialog } from "@/components/gallery/GenerateDeckDialog";
 import { NewProjectDialog } from "@/components/gallery/NewProjectDialog";
 import { LicenseActivation } from "@/components/LicenseActivation";
 import { MyDecks } from "@/components/MyDecks";
@@ -47,6 +48,7 @@ import { useAcpToolRunner } from "@/hooks/use-acp-tool-runner";
 import { useAppUpdater } from "@/hooks/use-app-updater";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { useWindowBounds } from "@/hooks/use-window-bounds";
+import { generateDeckFromPrompt } from "@/lib/deck/deck-ai-generate";
 import { setAxiomLoggingEnabled } from "@/lib/logger";
 import { initPostHog, trackPage } from "@/lib/posthog";
 import * as sounds from "@/lib/sounds";
@@ -91,6 +93,7 @@ export default function App() {
   const [commandOpen, setCommandOpen] = useState(false);
   const [showExtractor, setShowExtractor] = useState(false);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
+  const [generateDeckOpen, setGenerateDeckOpen] = useState(false);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const [newFolderColor, setNewFolderColor] = useState<string | null>(null);
@@ -168,6 +171,7 @@ export default function App() {
     onboardingCompleted,
     setOnboardingCompleted,
     experimentalFeaturesEnabled,
+    acpAgents,
   } = useAppSettingsStore();
 
   useEffect(() => {
@@ -381,6 +385,39 @@ export default function App() {
     }
   };
 
+  const handleGenerateDeck = async (
+    deckTitle: string,
+    outline: string,
+    agentId: string
+  ) => {
+    const agent = acpAgents.find((a) => a.id === agentId);
+    if (!agent) {
+      sileo.error({ title: "Select an AI agent in Settings first" });
+      return;
+    }
+    const deckId = crypto.randomUUID();
+    const now = Date.now();
+    const result = await generateDeckFromPrompt({
+      deckId,
+      deckTitle,
+      outline,
+      agent,
+      openDeck: () =>
+        openTab({
+          id: deckId,
+          name: deckTitle,
+          createdAt: now,
+          updatedAt: now,
+        }),
+    });
+    if (result.ok) {
+      sileo.success({ title: "Deck generated" });
+      setGenerateDeckOpen(false);
+    } else {
+      sileo.error({ title: result.message });
+    }
+  };
+
   const handleSaveAiLayer = (dataUrl: string) => {
     const img = new window.Image();
     img.onload = () => {
@@ -423,6 +460,7 @@ export default function App() {
                 style={{ display: showGallery ? "flex" : "none" }}
               >
                 <MyDecks
+                  onGenerateClick={() => setGenerateDeckOpen(true)}
                   onNewProjectClick={() => setNewProjectOpen(true)}
                   visible={showGallery}
                 />
@@ -590,6 +628,11 @@ export default function App() {
             onCreate={handleCreateProject}
             onOpenChange={setNewProjectOpen}
             open={newProjectOpen}
+          />
+          <GenerateDeckDialog
+            onGenerate={handleGenerateDeck}
+            onOpenChange={setGenerateDeckOpen}
+            open={generateDeckOpen}
           />
           <Dialog
             onOpenChange={(open) => {

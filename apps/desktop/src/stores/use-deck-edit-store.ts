@@ -47,6 +47,14 @@ export interface DeckEditBinding {
    * a manual code edit so both panes refresh and the change is persisted.
    */
   updateSlideSource: (slideId: string, source: string) => boolean;
+  /**
+   * Append a new slide to the deck through the editor's in-memory state and
+   * return its id (or null if no deck is loaded yet). Routes through the same
+   * path as the manual "Add slide" button so the slide list, preview, and
+   * persistence all update. When `source` is omitted a starter slide is used.
+   * Used by AI deck generation to build a deck slide by slide via ACP.
+   */
+  addSlide: (opts?: { title?: string; source?: string }) => string | null;
 }
 
 interface DeckEditState {

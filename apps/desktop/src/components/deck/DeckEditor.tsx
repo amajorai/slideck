@@ -425,19 +425,35 @@ export function DeckEditor({ deckId, name }: DeckEditorProps) {
     [deckId, deleteRevision]
   );
 
+  // Append a slide and return its id, or null when no deck is loaded yet.
+  // Optional source/title let AI deck generation supply real slide content;
+  // when omitted a starter slide is used (the manual "Add slide" button path).
+  const appendSlide = useCallback(
+    (opts?: { title?: string; source?: string }): string | null => {
+      if (!deckRef.current) {
+        return null;
+      }
+      const starter = makeStarterSlide(deckRef.current.slides.length);
+      const slide: Slide = {
+        id: starter.id,
+        title: opts?.title ?? starter.title,
+        source: opts?.source ?? starter.source,
+      };
+      const next: Deck = {
+        ...deckRef.current,
+        slides: [...deckRef.current.slides, slide],
+      };
+      applyDeck(next);
+      setSelectedId(slide.id);
+      void persist(next);
+      return slide.id;
+    },
+    [applyDeck, persist]
+  );
+
   const handleAddSlide = useCallback(() => {
-    if (!deckRef.current) {
-      return;
-    }
-    const slide = makeStarterSlide(deckRef.current.slides.length);
-    const next: Deck = {
-      ...deckRef.current,
-      slides: [...deckRef.current.slides, slide],
-    };
-    applyDeck(next);
-    setSelectedId(slide.id);
-    void persist(next);
-  }, [applyDeck, persist]);
+    appendSlide();
+  }, [appendSlide]);
 
   const handleDeleteSlide = useCallback(
     (slideId: string) => {
@@ -528,11 +544,12 @@ export function DeckEditor({ deckId, name }: DeckEditorProps) {
         })),
       getSelectedSlideId: () => selectedIdRef.current,
       updateSlideSource: (slideId, source) => applySlideSource(slideId, source),
+      addSlide: (opts) => appendSlide(opts),
     });
     return () => {
       useDeckEditStore.getState().unregisterBinding(deckId);
     };
-  }, [deckId, applySlideSource]);
+  }, [deckId, applySlideSource, appendSlide]);
 
   const handleElementSelect = useCallback(
     (element: SelectedElementIdentity) => {

@@ -247,6 +247,18 @@ pub fn tool_definitions() -> serde_json::Value {
                 },
                 "required": ["source"]
             }
+        },
+        {
+            "name": "slideck_add_slide",
+            "description": "Append a new slide to the end of the deck currently open in the deck editor. Pass the complete TSX source (the slide must default-export a React component that fills the viewport). Use this to build a multi-slide deck from a prompt or outline: call it once per slide, in order. The new slide appears immediately in the slide list and live preview, and is persisted. Returns an error if no deck editor is open.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "title": { "type": "string", "description": "Optional short title shown in the deck outline." },
+                    "source": { "type": "string", "description": "The complete TSX source for the new slide, default-exporting a React component. Omit to insert a blank starter slide." }
+                },
+                "required": []
+            }
         }
     ])
 }

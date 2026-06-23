@@ -1,5 +1,5 @@
 import { Button } from "@repo/ui/button";
-import { FileStack, Loader2, Plus } from "lucide-react";
+import { FileStack, Loader2, Plus, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { EmptyState } from "@/components/gallery/EmptyState";
 import { listDecks, loadDeckCoverUrl } from "@/lib/deck/deck-storage";
@@ -18,6 +18,8 @@ interface MyDecksProps {
   visible: boolean;
   /** Open the New Project dialog (decks are materialised from new projects). */
   onNewProjectClick: () => void;
+  /** Open the AI deck generation dialog (prompt/outline to a new deck). */
+  onGenerateClick: () => void;
 }
 
 /**
@@ -40,7 +42,11 @@ interface DeckCardModel extends DeckRecord {
   coverUrl: string | null;
 }
 
-export function MyDecks({ visible, onNewProjectClick }: MyDecksProps) {
+export function MyDecks({
+  visible,
+  onNewProjectClick,
+  onGenerateClick,
+}: MyDecksProps) {
   const [decks, setDecks] = useState<DeckCardModel[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const openTab = useTabsStore((s) => s.openTab);
@@ -112,6 +118,12 @@ export function MyDecks({ visible, onNewProjectClick }: MyDecksProps) {
           icon={<FileStack className="size-10" />}
           title="No decks yet"
         />
+        <div className="mt-4 flex justify-center">
+          <Button onClick={onGenerateClick} type="button" variant="outline">
+            <Sparkles className="mr-1 size-4" />
+            Generate with AI
+          </Button>
+        </div>
       </div>
     );
   }
@@ -120,10 +132,16 @@ export function MyDecks({ visible, onNewProjectClick }: MyDecksProps) {
     <div className="flex flex-1 flex-col overflow-hidden">
       <div className="flex items-center justify-between px-6 pt-5 pb-3">
         <h1 className="font-semibold text-lg">My Decks</h1>
-        <Button onClick={onNewProjectClick} size="sm" variant="outline">
-          <Plus className="mr-1 size-4" />
-          New deck
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button onClick={onGenerateClick} size="sm" variant="outline">
+            <Sparkles className="mr-1 size-4" />
+            Generate with AI
+          </Button>
+          <Button onClick={onNewProjectClick} size="sm" variant="outline">
+            <Plus className="mr-1 size-4" />
+            New deck
+          </Button>
+        </div>
       </div>
       <div className="flex-1 overflow-y-auto px-6 pb-6">
         <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">

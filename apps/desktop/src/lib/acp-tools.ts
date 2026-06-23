@@ -496,6 +496,26 @@ function handleUpdateSlideSource(args: Record<string, unknown>): ToolResult {
   return { success: true, deckId: binding.deckId, slideId };
 }
 
+function handleAddSlide(args: Record<string, unknown>): ToolResult {
+  const binding = useDeckEditStore.getState().binding;
+  if (!binding) {
+    return {
+      success: false,
+      error: "No deck editor is open. Open a deck to add slides.",
+    };
+  }
+  const title = typeof args.title === "string" ? args.title : undefined;
+  const source = typeof args.source === "string" ? args.source : undefined;
+  const slideId = binding.addSlide({ title, source });
+  if (!slideId) {
+    return {
+      success: false,
+      error: "The deck is not ready yet. Try again in a moment.",
+    };
+  }
+  return { success: true, deckId: binding.deckId, slideId };
+}
+
 const TOOL_HANDLERS: Record<
   string,
   (args: Record<string, unknown>) => ToolResult | Promise<ToolResult>
@@ -522,6 +542,7 @@ const TOOL_HANDLERS: Record<
   slideck_get_deck_slides: () => handleGetDeckSlides(),
   slideck_get_slide_source: handleGetSlideSource,
   slideck_update_slide_source: handleUpdateSlideSource,
+  slideck_add_slide: handleAddSlide,
 };
 
 export async function dispatchAcpToolCall(call: AcpToolCall): Promise<void> {
