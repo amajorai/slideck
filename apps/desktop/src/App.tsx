@@ -25,6 +25,7 @@ import { AutoRenameQueue } from "@/components/AutoRenameQueue";
 import { BackgroundRemovalQueue } from "@/components/BackgroundRemovalQueue";
 import { BottomToolbar } from "@/components/BottomToolbar";
 import { CommandPalette } from "@/components/CommandPalette";
+import { DeckEditor } from "@/components/deck/DeckEditor";
 import { ExplorePage } from "@/components/ExplorePage";
 import { ExportDialog } from "@/components/ExportDialog";
 import { TabBar } from "@/components/editor/TabBar";
@@ -33,7 +34,6 @@ import { Gallery } from "@/components/Gallery";
 import { GeminiImagePage } from "@/components/GeminiImagePage";
 import { ChatPanel } from "@/components/GlobalChat";
 import { NewProjectDialog } from "@/components/gallery/NewProjectDialog";
-import { ImageEditor } from "@/components/ImageEditor";
 import { LicenseActivation } from "@/components/LicenseActivation";
 // biome-ignore lint/correctness/noUnusedImports: used in JSX below
 import { OnboardingPage } from "@/components/OnboardingPage";
@@ -99,8 +99,8 @@ export default function App() {
     ThumbnailItem[]
   >([]);
   const [aiEditorLayers, setAiEditorLayers] = useState<Layer[] | null>(null);
-  const [aiCanvasWidth, setAiCanvasWidth] = useState(1280);
-  const [aiCanvasHeight, setAiCanvasHeight] = useState(720);
+  const aiCanvasWidth = 1280;
+  const aiCanvasHeight = 720;
   const [aiGenerateSource, setAiGenerateSource] = useState<
     "editor" | "gallery" | "remix"
   >("editor");
@@ -278,15 +278,6 @@ export default function App() {
     openTab(thumbnail);
   };
 
-  const handleOpenAiGenerate = () => {
-    const { layers, canvasWidth, canvasHeight } = useEditorStore.getState();
-    setAiEditorLayers(layers);
-    setAiCanvasWidth(canvasWidth);
-    setAiCanvasHeight(canvasHeight);
-    setAiGenerateSource("editor");
-    setEditorRightPanel("ai-generate");
-  };
-
   const handleOpenAiGenerateFromGallery = () => {
     setAiEditorLayers(null);
     setRemixSourceUrl(null);
@@ -438,18 +429,10 @@ export default function App() {
                     className="relative flex flex-1 flex-col overflow-hidden rounded-xl border-2 border-border bg-background"
                     data-dialog-container={editorVisible ? "active" : undefined}
                   >
-                    <ImageEditor
-                      onAiGenerate={handleOpenAiGenerate}
-                      onClose={() => openPageTab("gallery")}
-                      onExport={() => requestExportThumbnail(editorThumbnail)}
-                      onOpenSettings={() =>
-                        setEditorRightPanel((panel) =>
-                          panel === "settings" ? null : "settings"
-                        )
-                      }
-                      snapshot={editorTab.snapshot}
-                      tabId={editorTab.id}
-                      thumbnail={editorThumbnail}
+                    <DeckEditor
+                      deckId={editorTab.thumbnailId}
+                      key={editorTab.id}
+                      name={editorThumbnail.name}
                     />
                   </div>
 

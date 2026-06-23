@@ -1,0 +1,367 @@
+import Editor from "@monaco-editor/react";
+import { Button } from "@repo/ui/button";
+import { GripVertical, Loader2, Plus, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { SlideRuntime } from "@/components/slides/SlideRuntime";
+import { createDeck, loadDeck, saveDeck } from "@/lib/deck/deck-storage";
+import type { Deck, Slide } from "@/lib/deck/types";
+import { logger } from "@/lib/logger";
+
+const SAVE_DEBOUNCE_MS = 600;
+
+function makeStarterSlide(index: number): Slide {
+  const heading = `Slide ${index + 1}`;
+  const source = `export default function Slide() {
+  return (
+    <main
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        height: "100vh",
+        fontFamily: "system-ui, sans-serif",
+        background: "#0f172a",
+        color: "#e2e8f0",
+      }}
+    >
+      <h1 style={{ fontSize: "3rem", margin: 0 }}>${heading}</h1>
+    </main>
+  );
+}
+`;
+  return { id: crypto.randomUUID(), title: heading, source };
+}
+
+/**
+ * Load the deck for this id, lazily creating an empty deck the first time a
+ * project tab is opened for an id that has no deck folder yet. The gallery
+ * still creates thumbnail-style projects, so the deck must be materialised on
+ * demand to make add/delete/reorder/persist work end to end.
+ */
+async function loadOrCreateDeck(deckId: string, name: string): Promise<Deck> {
+  const existing = await loadDeck(deckId);
+  if (existing) {
+    return existing;
+  }
+  await createDeck(deckId, name);
+  const created = await loadDeck(deckId);
+  if (created) {
+    return created;
+  }
+  return { id: deckId, title: name, theme: "default", slides: [] };
+}
+
+export interface DeckEditorProps {
+  /** The deck id. A project tab's `thumbnailId` is used as the deck id. */
+  deckId: string;
+  /** Display name from the owning tab, used when lazily creating the deck. */
+  name: string;
+}
+
+/**
+ * The deck editor surface that replaces the Konva image editor in the
+ * project/deck tab. Shows a reorderable slide list, a Monaco code pane bound to
+ * the selected slide, and a live SlideRuntime preview of that slide.
+ *
+ * Edits persist to the deck's slides/*.tsx and reorders persist to deck.json
+ * order via U1 deck storage. Code edits are debounced; structural changes (add,
+ * delete, reorder) persist immediately; pending edits are flushed on unmount so
+ * switching tabs never drops in-flight work.
+ */
+export function DeckEditor({ deckId, name }: DeckEditorProps) {
+  const [deck, setDeck] = useState<Deck | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+
+  // Mirrors the latest deck so the debounce timer and unmount flush always
+  // persist current state without being captured stale in a closure.
+  const deckRef = useRef<Deck | null>(null);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dragIndexRef = useRef<number | null>(null);
+
+  // `name` is only consulted on the create-if-missing path. Holding it in a ref
+  // keeps the load effect keyed on `deckId` alone, so renaming the project mid
+  // edit cannot re-trigger a reload that would discard a pending in-memory edit.
+  const nameRef = useRef(name);
+  nameRef.current = name;
+
+  const persist = useCallback(async (next: Deck) => {
+    try {
+      await saveDeck(next);
+    } catch (error) {
+      logger.error({ err: error, deckId: next.id }, "[DeckEditor] Save failed");
+    }
+  }, []);
+
+  const flushPendingSave = useCallback(() => {
+    if (saveTimerRef.current === null) {
+      return;
+    }
+    clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = null;
+    if (deckRef.current) {
+      void persist(deckRef.current);
+    }
+  }, [persist]);
+
+  const scheduleSave = useCallback(() => {
+    if (saveTimerRef.current !== null) {
+      clearTimeout(saveTimerRef.current);
+    }
+    saveTimerRef.current = setTimeout(() => {
+      saveTimerRef.current = null;
+      if (deckRef.current) {
+        void persist(deckRef.current);
+      }
+    }, SAVE_DEBOUNCE_MS);
+  }, [persist]);
+
+  const applyDeck = useCallback((next: Deck) => {
+    deckRef.current = next;
+    setDeck(next);
+  }, []);
+
+  // Load (or lazily create) the deck for this id. Keyed remount via the tab id
+  // in App.tsx means this runs once per deck instance.
+  useEffect(() => {
+    let cancelled = false;
+    setIsLoading(true);
+    loadOrCreateDeck(deckId, nameRef.current)
+      .then((loaded) => {
+        if (cancelled) {
+          return;
+        }
+        deckRef.current = loaded;
+        setDeck(loaded);
+        setSelectedId(loaded.slides[0]?.id ?? null);
+        setIsLoading(false);
+      })
+      .catch((error) => {
+        logger.error({ err: error, deckId }, "[DeckEditor] Load failed");
+        if (!cancelled) {
+          setIsLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [deckId]);
+
+  // Flush any pending debounced edit when the editor unmounts (tab switch).
+  useEffect(
+    () => () => {
+      flushPendingSave();
+    },
+    [flushPendingSave]
+  );
+
+  const handleAddSlide = useCallback(() => {
+    if (!deckRef.current) {
+      return;
+    }
+    const slide = makeStarterSlide(deckRef.current.slides.length);
+    const next: Deck = {
+      ...deckRef.current,
+      slides: [...deckRef.current.slides, slide],
+    };
+    applyDeck(next);
+    setSelectedId(slide.id);
+    void persist(next);
+  }, [applyDeck, persist]);
+
+  const handleDeleteSlide = useCallback(
+    (slideId: string) => {
+      if (!deckRef.current) {
+        return;
+      }
+      const remaining = deckRef.current.slides.filter((s) => s.id !== slideId);
+      const next: Deck = { ...deckRef.current, slides: remaining };
+      applyDeck(next);
+      setSelectedId((current) =>
+        current === slideId ? (remaining[0]?.id ?? null) : current
+      );
+      void persist(next);
+    },
+    [applyDeck, persist]
+  );
+
+  const handleReorder = useCallback(
+    (fromIndex: number, toIndex: number) => {
+      if (fromIndex === toIndex || !deckRef.current) {
+        return;
+      }
+      const slides = [...deckRef.current.slides];
+      const [moved] = slides.splice(fromIndex, 1);
+      slides.splice(toIndex, 0, moved);
+      const next: Deck = { ...deckRef.current, slides };
+      applyDeck(next);
+      void persist(next);
+    },
+    [applyDeck, persist]
+  );
+
+  const handleCodeChange = useCallback(
+    (value: string | undefined) => {
+      if (!(deckRef.current && selectedId)) {
+        return;
+      }
+      const code = value ?? "";
+      const slides = deckRef.current.slides.map((s) =>
+        s.id === selectedId ? { ...s, source: code } : s
+      );
+      const next: Deck = { ...deckRef.current, slides };
+      applyDeck(next);
+      scheduleSave();
+    },
+    [applyDeck, scheduleSave, selectedId]
+  );
+
+  if (isLoading || !deck) {
+    return (
+      <div className="flex h-full w-full items-center justify-center bg-background">
+        <Loader2 className="size-5 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
+  const selectedSlide = deck.slides.find((s) => s.id === selectedId) ?? null;
+
+  return (
+    <div className="flex h-full min-h-0 w-full">
+      <SlideList
+        dragIndexRef={dragIndexRef}
+        onAdd={handleAddSlide}
+        onDelete={handleDeleteSlide}
+        onReorder={handleReorder}
+        onSelect={setSelectedId}
+        selectedId={selectedId}
+        slides={deck.slides}
+      />
+      <div className="flex min-w-0 flex-1 flex-col">
+        {selectedSlide ? (
+          <div className="flex min-h-0 flex-1">
+            <div className="min-w-0 flex-1 border-border border-r">
+              <Editor
+                defaultLanguage="typescript"
+                language="typescript"
+                onChange={handleCodeChange}
+                options={{
+                  minimap: { enabled: false },
+                  fontSize: 13,
+                  scrollBeyondLastLine: false,
+                  automaticLayout: true,
+                  tabSize: 2,
+                }}
+                path={`${deck.id}/${selectedSlide.id}.tsx`}
+                theme="vs-dark"
+                value={selectedSlide.source}
+              />
+            </div>
+            <div className="min-w-0 flex-1 bg-background">
+              <SlideRuntime
+                code={selectedSlide.source}
+                key={selectedSlide.id}
+                source="tsx"
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="flex h-full flex-col items-center justify-center gap-3 text-muted-foreground">
+            <p className="text-sm">This deck has no slides yet.</p>
+            <Button onClick={handleAddSlide} type="button" variant="outline">
+              <Plus className="mr-1 size-4" />
+              Add slide
+            </Button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+interface SlideListProps {
+  slides: Slide[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  onAdd: () => void;
+  onDelete: (id: string) => void;
+  onReorder: (fromIndex: number, toIndex: number) => void;
+  dragIndexRef: React.RefObject<number | null>;
+}
+
+function SlideList({
+  slides,
+  selectedId,
+  onSelect,
+  onAdd,
+  onDelete,
+  onReorder,
+  dragIndexRef,
+}: SlideListProps) {
+  return (
+    <div className="flex w-56 shrink-0 flex-col border-border border-r bg-muted/30">
+      <div className="flex items-center justify-between border-border border-b px-3 py-2">
+        <span className="font-medium text-sm">Slides</span>
+        <Button
+          aria-label="Add slide"
+          onClick={onAdd}
+          size="icon"
+          type="button"
+          variant="ghost"
+        >
+          <Plus className="size-4" />
+        </Button>
+      </div>
+      <ul className="flex-1 overflow-y-auto p-2">
+        {slides.map((slide, index) => (
+          <li
+            className={`group mb-1 flex items-center gap-1 rounded-md border px-2 py-2 ${
+              slide.id === selectedId
+                ? "border-primary bg-background"
+                : "border-transparent hover:bg-background/60"
+            }`}
+            draggable
+            key={slide.id}
+            onDragEnd={() => {
+              dragIndexRef.current = null;
+            }}
+            onDragOver={(e) => {
+              e.preventDefault();
+            }}
+            onDragStart={() => {
+              dragIndexRef.current = index;
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              const from = dragIndexRef.current;
+              if (from !== null) {
+                onReorder(from, index);
+              }
+              dragIndexRef.current = null;
+            }}
+          >
+            <GripVertical className="size-3.5 shrink-0 cursor-grab text-muted-foreground" />
+            <button
+              className="min-w-0 flex-1 truncate text-left text-sm"
+              onClick={() => onSelect(slide.id)}
+              type="button"
+            >
+              {slide.title ?? `Slide ${index + 1}`}
+            </button>
+            <Button
+              aria-label="Delete slide"
+              className="opacity-0 group-hover:opacity-100"
+              onClick={() => onDelete(slide.id)}
+              size="icon"
+              type="button"
+              variant="ghost"
+            >
+              <Trash2 className="size-3.5" />
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
