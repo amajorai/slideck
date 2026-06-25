@@ -1,6 +1,6 @@
 [package]
 name = "slideck"
-version = "1.5.3"
+version = "0.0.1"
 description = "Slideck"
 authors = ["you"]
 edition = "2021"
